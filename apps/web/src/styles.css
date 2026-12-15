@@ -858,3 +858,41 @@ h3 {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- 管理者の画面 ---- */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 10px 12px 7px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* 選んでいるタブは、色と下線の両方で示す */
+.tab.active {
+  color: var(--text);
+  border-bottom-color: var(--sidebar-active);
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.status-stopped {
+  color: var(--danger);
+}
+
+.user-table tr.suspended td {
+  background: #fdf1f2;
+}

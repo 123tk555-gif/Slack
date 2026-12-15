@@ -10,7 +10,7 @@ import {
   UpdateCommand,
   type QueryCommandInput,
 } from '@aws-sdk/lib-dynamodb';
-import type { Channel, Message, Reactions, User } from '@chat/shared';
+import type { AuditEntry, Channel, Message, Reactions, User } from '@chat/shared';
 import { conflict, notFound } from '../errors.ts';
 import type { MentionRecord, Repository } from '../ports.ts';
 
@@ -26,6 +26,7 @@ import type { MentionRecord, Repository } from '../ports.ts';
  *   CHANNEL#<id>      META              チャンネル（GSI1: CHANNELS / <id>）
  *   CHANNEL#<id>      MEMBER#<uid>      参加者
  *   CHANNELNAME#<名>  CHANNEL           チャンネル名の重複防止
+ *   AUDIT             <id>              操作の記録（ttl で 1 年後に自動で消える）
  *   MSG#<id>          MSG               メッセージ
  *        GSI1: CH#<cid>（チャンネル直下）または TH#<親id>（返信） / <id>
  *        GSI2: CHALL#<cid>（返信も含む。検索用） / <id>
@@ -123,6 +124,51 @@ export class DynamoRepository implements Repository {
         ExpressionAttributeValues: { ':loginId': loginId },
       }),
     );
+  }
+
+  async setSuspended(userId: string, suspended: boolean) {
+    await this.db.send(
+      new UpdateCommand({
+        TableName: this.table,
+        Key: { PK: `USER#${userId}`, SK: 'PROFILE' },
+        UpdateExpression: 'SET suspended = :s',
+        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeValues: { ':s': suspended },
+      }),
+    );
+  }
+
+  async putAudit(entry: AuditEntry) {
+    await this.db.send(
+      new PutCommand({
+        TableName: this.table,
+        Item: {
+          PK: 'AUDIT',
+          SK: entry.id,
+          ttl: Math.floor(Date.parse(entry.at) / 1000) + AUDIT_TTL_SECONDS,
+          ...entry,
+        },
+      }),
+    );
+  }
+
+  async listAudit(options: { beforeId?: string; limit: number }) {
+    const res = await this.db.send(
+      new QueryCommand({
+        TableName: this.table,
+        KeyConditionExpression: options.beforeId ? 'PK = :pk AND SK < :before' : 'PK = :pk',
+        ExpressionAttributeValues: {
+          ':pk': 'AUDIT',
+          ...(options.beforeId ? { ':before': options.beforeId } : {}),
+        },
+        ScanIndexForward: false,
+        Limit: options.limit,
+      }),
+    );
+    return (res.Items ?? []).map((i) => {
+      const { PK: _pk, SK: _sk, ttl: _ttl, ...entry } = i;
+      return entry as AuditEntry;
+    });
   }
 
   async getUser(id: string) {
@@ -540,6 +586,7 @@ export class DynamoRepository implements Repository {
 }
 
 export const SEARCH_SCAN_PER_CHANNEL = 2000;
+const AUDIT_TTL_SECONDS = 365 * 24 * 60 * 60;
 
 // 保存用の項目（PK など）を取り除き、画面に返す形にそろえる
 
@@ -551,6 +598,7 @@ function toUser(i: User): User {
     email: i.email,
     displayName: i.displayName,
     role: i.role,
+    suspended: i.suspended ?? false,
     createdAt: i.createdAt,
   };
 }

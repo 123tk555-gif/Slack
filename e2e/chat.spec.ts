@@ -162,3 +162,94 @@ test('日本語入力の変換を確定する Enter では送信しない', asyn
   await box.dispatchEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229 });
   await expect(box).toHaveValue('変換中の文字');
 });
+
+/** 管理者が招待し、本人が初回ログインで ID を決めるところまで。新しい人のページを返す */
+async function inviteAndSetUp(browser: Browser, admin: Page, loginId: string, name: string) {
+  await sidebar(admin).getByRole('button', { name: '利用者の管理' }).click();
+  await admin.getByLabel('メールアドレス').fill(`${loginId}@example.com`);
+  await admin.getByLabel('表示名').fill(name);
+  await admin.getByRole('button', { name: '招待する' }).click();
+  const notice = await admin.getByRole('status').filter({ hasText: '仮パスワード' }).textContent();
+  const inviteCode = /招待コード：(\S+)/.exec(notice ?? '')![1]!;
+  const temporaryPassword = /仮パスワード：(\S+?)（/.exec(notice ?? '')![1]!;
+
+  const page = await newUserPage(browser);
+  await login(page, inviteCode, temporaryPassword);
+  await page.getByLabel('ユーザーID', { exact: true }).fill(loginId);
+  await page.getByLabel('新しいパスワード', { exact: true }).fill('my-password-1');
+  await page.getByLabel('新しいパスワード（確認）').fill('my-password-1');
+  await page.getByRole('button', { name: 'ユーザーID とパスワードを決めて始める' }).click();
+  await expect(page.getByRole('heading', { name: /general/ })).toBeVisible();
+  return page;
+}
+
+test('チャンネルから外す・アカウントの一時停止と再開・操作の記録', async ({ browser }) => {
+  const suffix = Date.now().toString(36);
+  const loginId = `kick.${suffix}`;
+  const name = `外す${suffix}`;
+  const channelName = `kick-${suffix}`;
+
+  const admin = await newUserPage(browser);
+  await login(admin, 'admin');
+  admin.on('dialog', (d) => void d.accept());
+  const member = await inviteAndSetUp(browser, admin, loginId, name);
+
+  // 1. 田中さんがチャンネルを作り、新しい人が参加する
+  const tanaka = await newUserPage(browser);
+  tanaka.on('dialog', (d) => void d.accept());
+  await login(tanaka, 'tanaka');
+  await sidebar(tanaka).getByRole('button', { name: '＋ チャンネルを作る' }).click();
+  await tanaka.getByLabel('名前').fill(channelName);
+  await tanaka.getByRole('button', { name: '作る', exact: true }).click();
+  await expect(tanaka.getByRole('heading', { name: new RegExp(channelName) })).toBeVisible();
+
+  await sidebar(member).getByRole('button', { name: 'チャンネルを探す' }).click();
+  await member
+    .getByRole('listitem')
+    .filter({ hasText: channelName })
+    .getByRole('button', { name: '参加する' })
+    .click();
+  await expect(channelButton(member, channelName)).toBeVisible();
+
+  // 2. 作った田中さんが外す → 外された人の一覧からすぐ消える
+  await tanaka.getByRole('button', { name: '参加者 2 人' }).click();
+  await tanaka
+    .getByRole('dialog')
+    .getByRole('listitem')
+    .filter({ hasText: name })
+    .getByRole('button', { name: '外す' })
+    .click();
+  await expect(tanaka.getByRole('dialog').getByText(name)).toHaveCount(0);
+  await expect(member.getByText(`#${channelName} から外れました`)).toBeVisible();
+  await expect(channelButton(member, channelName)).toHaveCount(0);
+
+  // 3. 管理者が一時停止 → その人はすぐログイン画面に戻され、入り直せない
+  await admin.reload();
+  await sidebar(admin).getByRole('button', { name: '利用者の管理' }).click();
+  const row = admin.getByRole('row').filter({ hasText: loginId });
+  await row.getByRole('button', { name: '停止' }).click();
+  await expect(row.getByText('停止中')).toBeVisible();
+  await expect(member.getByLabel('ユーザーID（はじめての方は招待コード）')).toBeVisible();
+  await login(member, loginId, 'my-password-1');
+  await expect(member.getByRole('alert')).toContainText('停止されています');
+
+  // 4. 再開すると、また入れる
+  await row.getByRole('button', { name: '再開' }).click();
+  await expect(row.getByText('利用中')).toBeVisible();
+  await login(member, loginId, 'my-password-1');
+  await expect(member.getByRole('heading', { name: /general/ })).toBeVisible();
+
+  // 5. 操作の記録に残っている（本文は記録しない）
+  await admin.getByRole('tab', { name: '操作の記録' }).click();
+  const log = admin.getByRole('tabpanel');
+  await expect(log.getByText(`${name}さんの停止を解除`)).toBeVisible();
+  await expect(log.getByText(`${name}さんを一時停止`)).toBeVisible();
+  await expect(log.getByText(`${name}さんを#${channelName}から外す`)).toBeVisible();
+  await expect(log.getByText(`#${channelName}を作成`).first()).toBeVisible();
+});
+
+test('一般の人には、利用者の管理が出ない', async ({ page }) => {
+  await login(page, 'sato');
+  await expect(page.getByRole('heading', { name: /general/ })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: '利用者の管理' })).toHaveCount(0);
+});

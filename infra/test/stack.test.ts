@@ -38,6 +38,7 @@ describe('SlackChatStack', () => {
       Properties: Match.objectLike({
         DeletionProtectionEnabled: true,
         PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true },
+        TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
       }),
     });
   });
@@ -91,12 +92,15 @@ describe('SlackChatStack', () => {
     template.resourceCountIs('AWS::Budgets::Budget', 0);
   });
 
-  it('Cognito の権限は招待と削除だけ', () => {
+  it('Cognito の権限は、招待・削除・停止と再開・ログインの取り消しだけ', () => {
     const policies = template.findResources('AWS::IAM::Policy');
     const actions = JSON.stringify(policies).match(/cognito-idp:[A-Za-z]+/g) ?? [];
     expect([...new Set(actions)].sort()).toEqual([
       'cognito-idp:AdminCreateUser',
       'cognito-idp:AdminDeleteUser',
+      'cognito-idp:AdminDisableUser',
+      'cognito-idp:AdminEnableUser',
+      'cognito-idp:AdminUserGlobalSignOut',
     ]);
   });
 });

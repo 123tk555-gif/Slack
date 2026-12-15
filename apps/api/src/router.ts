@@ -60,6 +60,11 @@ const routes: Route[] = [
   route('GET', '/admin/users', (s, c) => s.listUsersForAdmin(c.actor)),
   route('POST', '/admin/users', (s, c) => s.inviteUser(c.actor, c.body)),
   route('DELETE', '/admin/users/:userId', (s, c) => s.deleteUser(c.actor, p(c, 'userId'))),
+  route('POST', '/admin/users/:userId/suspend', (s, c) => s.suspendUser(c.actor, p(c, 'userId'))),
+  route('POST', '/admin/users/:userId/reactivate', (s, c) =>
+    s.reactivateUser(c.actor, p(c, 'userId')),
+  ),
+  route('GET', '/admin/audit', (s, c) => s.listAudit(c.actor, c.query)),
 
   route('GET', '/channels', (s, c) => s.listChannels(c.actor)),
   route('POST', '/channels', (s, c) => s.createChannel(c.actor, c.body)),
@@ -68,6 +73,9 @@ const routes: Route[] = [
   route('GET', '/channels/:channelId/members', (s, c) => s.listMembers(c.actor, p(c, 'channelId'))),
   route('POST', '/channels/:channelId/members', (s, c) =>
     s.addMember(c.actor, p(c, 'channelId'), c.body),
+  ),
+  route('DELETE', '/channels/:channelId/members/:userId', (s, c) =>
+    s.removeMember(c.actor, p(c, 'channelId'), p(c, 'userId')),
   ),
   route('POST', '/channels/:channelId/read', (s, c) =>
     s.markRead(c.actor, p(c, 'channelId'), c.body),
@@ -118,6 +126,14 @@ export async function handleApiRequest(
   if (!matched) return errorResponse(405, 'method_not_allowed', 'この方法では使えません');
 
   if (!request.actor) return errorResponse(401, 'unauthorized', 'ログインしてください');
+  // 一時停止された人は、ログインが残っていても使えない
+  if (request.actor.suspended) {
+    return errorResponse(
+      401,
+      'suspended',
+      'このアカウントは停止されています。管理者に連絡してください',
+    );
+  }
 
   const values = matched.pattern.exec(path)?.slice(1) ?? [];
   const params: Record<string, string> = {};

@@ -46,7 +46,7 @@ const outputs = Object.fromEntries(
 
 const service = new ChatService({
   repo: new DynamoRepository(outputs.TableName!),
-  notifier: { notify: async () => {} },
+  notifier: { notify: async () => {}, disconnect: async () => {} },
   identity: new CognitoIdentity(outputs.UserPoolId!),
   tickets: new MemoryTicketStore(),
 });

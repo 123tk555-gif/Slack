@@ -18,7 +18,8 @@ async function createAuth(config: AppConfig): Promise<AuthClient> {
 type Phase =
   | { kind: 'loading' }
   | { kind: 'failed'; message: string }
-  | { kind: 'signed_out' }
+  /** notice：ログイン画面に出す理由（停止された、ログインが切れた など） */
+  | { kind: 'signed_out'; notice?: string }
   | { kind: 'signed_in'; me: User };
 
 export function App() {
@@ -34,7 +35,15 @@ export function App() {
   const api = useMemo(
     () =>
       auth && config
-        ? createApi(auth, () => setPhase({ kind: 'signed_out' }), config.apiUrl ?? '/api')
+        ? createApi(
+            auth,
+            (notice) => {
+              // 残っているログインを消してから、理由を添えてログイン画面に戻す
+              void auth.signOut();
+              setPhase({ kind: 'signed_out', notice });
+            },
+            config.apiUrl ?? '/api',
+          )
         : null,
     [auth, config],
   );
@@ -76,7 +85,9 @@ export function App() {
       </main>
     );
   }
-  if (phase.kind === 'signed_out') return <LoginPage auth={auth} onSignedIn={enter} />;
+  if (phase.kind === 'signed_out') {
+    return <LoginPage auth={auth} onSignedIn={enter} notice={phase.notice} />;
+  }
 
   return (
     <ChatProvider

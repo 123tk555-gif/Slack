@@ -4,6 +4,7 @@ import { useChat } from '../ChatContext.tsx';
 import { formatDate, sameDay } from '../time.ts';
 import { AddMemberDialog } from './AddMemberDialog.tsx';
 import { Composer } from './Composer.tsx';
+import { MembersDialog } from './MembersDialog.tsx';
 import { MessageItem } from './MessageItem.tsx';
 
 /** 一番下からこの距離以内を見ていれば、新しいメッセージが来たときに下までスクロールする */
@@ -15,6 +16,7 @@ export function ChannelView({ channelId }: { channelId: string }) {
   const page = state.messages[channelId];
   const [members, setMembers] = useState<UserProfile[]>([]);
   const [adding, setAdding] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -63,9 +65,9 @@ export function ChannelView({ channelId }: { channelId: string }) {
           {channel.description && <p className="muted small">{channel.description}</p>}
         </div>
         <div className="pane-header-actions">
-          <span className="muted small" title={members.map((m) => m.displayName).join('、')}>
+          <button type="button" onClick={() => setShowMembers(true)}>
             参加者 {members.length} 人
-          </span>
+          </button>
           <button type="button" onClick={() => setAdding(true)}>
             人を追加
           </button>
@@ -132,6 +134,14 @@ export function ChannelView({ channelId }: { channelId: string }) {
         }}
       />
 
+      {showMembers && (
+        <MembersDialog
+          channel={channel}
+          members={members}
+          onClose={() => setShowMembers(false)}
+          onRemoved={(userId) => setMembers((m) => m.filter((u) => u.id !== userId))}
+        />
+      )}
       {adding && (
         <AddMemberDialog
           channelId={channelId}

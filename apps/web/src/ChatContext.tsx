@@ -50,6 +50,7 @@ export function useChat(): ChatContextValue {
 }
 
 function messageOf(error: unknown): string {
+  if (typeof error === 'string') return error;
   return error instanceof Error ? error.message : 'エラーが起きました';
 }
 
@@ -180,12 +181,17 @@ export function ChatProvider({ me, api, wsUrl, onSignOut, children }: ProviderPr
           void refreshChannels();
           return;
         case 'channel.member_added':
-          if (event.userId === me.id) void refreshChannels();
+          // 参加者の一覧（メンションの候補）を読み直すため、チャンネル一覧も読み直す
+          void refreshChannels();
           void refreshUsers();
           return;
         case 'channel.member_removed':
-          if (event.userId !== me.id) return;
           void refreshChannels();
+          if (event.userId !== me.id) return;
+          {
+            const name = stateRef.current.channels.find((c) => c.id === event.channelId)?.name;
+            if (name) showError(`#${name} から外れました`);
+          }
           // 自分が外れたチャンネルを見ていたら閉じる
           if (thread?.channelId === event.channelId) dispatch({ type: 'thread/close' });
           if (view?.kind === 'channel' && view.channelId === event.channelId) {
@@ -215,7 +221,7 @@ export function ChatProvider({ me, api, wsUrl, onSignOut, children }: ProviderPr
         }
       },
     });
-  }, [api, loadLatest, me.id, refreshChannels, refreshUsers, wsUrl]);
+  }, [api, loadLatest, me.id, refreshChannels, refreshUsers, showError, wsUrl]);
 
   const actions = useMemo<ChatActions>(
     () => ({

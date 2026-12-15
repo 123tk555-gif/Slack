@@ -10,6 +10,9 @@ import {
   reactionSchema,
   searchQuerySchema,
   addMemberSchema,
+  type AuditAction,
+  type AuditEntry,
+  type AuditPage,
   type Channel,
   type ChannelSummary,
   type MentionItem,
@@ -82,10 +85,12 @@ export class ChatService {
       email,
       displayName,
       role: 'admin',
+      suspended: false,
       createdAt: this.timestamp(),
     };
     await this.repo.putUser(user);
     await this.joinInternal(general.id, user.id);
+    await this.audit(user, 'user.invited', { target: user });
     return { user, temporaryPassword, general };
   }
 
@@ -155,11 +160,13 @@ export class ChatService {
       email: input.email,
       displayName: input.displayName,
       role: input.role,
+      suspended: false,
       createdAt: this.timestamp(),
     };
     await this.repo.putUser(user);
     const general = await this.ensureDefaultChannel();
     await this.joinInternal(general.id, user.id);
+    await this.audit(actor, 'user.invited', { target: user });
     return { user, temporaryPassword };
   }
 
@@ -170,11 +177,50 @@ export class ChatService {
     if (!target) throw notFound('利用者が見つかりません');
 
     await this.identity.deleteUser({ id: target.id, inviteCode: target.inviteCode });
+    await this.notifier.disconnect(userId);
     for (const channelId of await this.repo.listChannelIdsForUser(userId)) {
       await this.repo.removeMember(channelId, userId);
       await this.notifyChannel(channelId, { type: 'channel.member_removed', channelId, userId });
     }
     await this.repo.deleteUser(userId);
+    await this.audit(actor, 'user.deleted', { target });
+  }
+
+  /** 一時停止。アカウントと投稿・参加は残したまま、ログインと接続を止める */
+  async suspendUser(actor: User, userId: string): Promise<User> {
+    const target = await this.adminTarget(actor, userId, '自分のアカウントは停止できません');
+    if (target.suspended) return target;
+    await this.repo.setSuspended(userId, true);
+    await this.identity.setEnabled(target, false);
+    await this.notifier.disconnect(userId);
+    await this.audit(actor, 'user.suspended', { target });
+    return { ...target, suspended: true };
+  }
+
+  async reactivateUser(actor: User, userId: string): Promise<User> {
+    const target = await this.adminTarget(actor, userId, '自分のアカウントは操作できません');
+    if (!target.suspended) return target;
+    await this.identity.setEnabled(target, true);
+    await this.repo.setSuspended(userId, false);
+    await this.audit(actor, 'user.reactivated', { target });
+    return { ...target, suspended: false };
+  }
+
+  /** 操作の記録を見る（管理者だけ）。中身は「誰が・いつ・何を」だけ */
+  async listAudit(actor: User, query: unknown): Promise<AuditPage> {
+    this.requireAdmin(actor);
+    const { before, limit } = pageQuerySchema.parse(query);
+    const entries = await this.repo.listAudit({ beforeId: before, limit });
+    const nextCursor = entries.length === limit ? (entries[entries.length - 1]?.id ?? null) : null;
+    return { entries, nextCursor };
+  }
+
+  private async adminTarget(actor: User, userId: string, selfMessage: string): Promise<User> {
+    this.requireAdmin(actor);
+    if (actor.id === userId) throw badRequest(selfMessage);
+    const target = await this.repo.getUser(userId);
+    if (!target) throw notFound('利用者が見つかりません');
+    return target;
   }
 
   // ---- チャンネル ----
@@ -223,6 +269,7 @@ export class ChatService {
     };
     await this.repo.createChannel(channel);
     await this.joinInternal(channel.id, actor.id);
+    await this.audit(actor, 'channel.created', { channel });
 
     if (channel.visibility === 'public') {
       const everyone = (await this.repo.listUsers()).map((u) => u.id);
@@ -239,6 +286,7 @@ export class ChatService {
     if (channel.visibility !== 'public') throw notFound('チャンネルが見つかりません');
     if (await this.repo.isMember(channelId, actor.id)) return;
     await this.joinInternal(channelId, actor.id);
+    await this.audit(actor, 'channel.joined', { channel });
     await this.notifyChannel(channelId, {
       type: 'channel.member_added',
       channelId,
@@ -254,15 +302,40 @@ export class ChatService {
     const event: RealtimeEvent = { type: 'channel.member_removed', channelId, userId: actor.id };
     const memberIds = await this.repo.listMemberIds(channelId);
     await this.repo.removeMember(channelId, actor.id);
+    await this.audit(actor, 'channel.left', { channel });
     await this.notifier.notify(memberIds, event);
   }
 
+  /**
+   * チャンネルから追い出す。できるのは、チャンネルを作った人と管理者で、
+   * どちらもそのチャンネルに参加している場合だけ（管理者でも、参加していない非公開チャンネルは触れない）
+   */
+  async removeMember(actor: User, channelId: string, userId: string): Promise<void> {
+    const channel = await this.requireMember(actor, channelId);
+    if (channel.createdBy !== actor.id && actor.role !== 'admin') {
+      throw forbidden('チャンネルを作った人と管理者だけが、参加者を外せます');
+    }
+    if (channel.name === DEFAULT_CHANNEL_NAME) {
+      throw badRequest(`#${DEFAULT_CHANNEL_NAME} からは外せません`);
+    }
+    if (userId === actor.id) throw badRequest('自分が抜けるときは「退出」を使ってください');
+    if (!(await this.repo.isMember(channelId, userId))) throw notFound('この人は参加していません');
+
+    const target = await this.repo.getUser(userId);
+    const memberIds = await this.repo.listMemberIds(channelId);
+    await this.repo.removeMember(channelId, userId);
+    await this.audit(actor, 'channel.member_removed', { channel, target: target ?? undefined });
+    await this.notifier.notify(memberIds, { type: 'channel.member_removed', channelId, userId });
+  }
+
   async addMember(actor: User, channelId: string, body: unknown): Promise<void> {
-    await this.requireMember(actor, channelId);
+    const channel = await this.requireMember(actor, channelId);
     const { userId } = addMemberSchema.parse(body);
-    if (!(await this.repo.getUser(userId))) throw notFound('利用者が見つかりません');
+    const target = await this.repo.getUser(userId);
+    if (!target) throw notFound('利用者が見つかりません');
     if (await this.repo.isMember(channelId, userId)) return;
     await this.joinInternal(channelId, userId);
+    await this.audit(actor, 'channel.member_added', { channel, target });
     await this.notifyChannel(channelId, { type: 'channel.member_added', channelId, userId });
   }
 
@@ -367,6 +440,11 @@ export class ChatService {
     const message = await this.getMessageInChannel(channelId, messageId);
     if (message.authorId !== actor.id) throw forbidden('自分のメッセージだけ削除できます');
     if (message.deleted) return;
+    // 本文は残さない（どのメッセージを消したかだけ）
+    await this.audit(actor, 'message.deleted', {
+      channel: await this.getChannelOrThrow(channelId),
+      messageId,
+    });
 
     const memberIds = await this.repo.listMemberIds(channelId);
     if (message.replyCount > 0) {
@@ -457,6 +535,32 @@ export class ChatService {
   }
 
   // ---- 内部 ----
+
+  /** 操作の記録を残す。非公開チャンネルは名前を残さない */
+  private async audit(
+    actor: User,
+    action: AuditAction,
+    extra: { target?: User; channel?: Channel; messageId?: string } = {},
+  ): Promise<void> {
+    const entry: AuditEntry = {
+      id: newId(this.now()),
+      at: this.timestamp(),
+      action,
+      actorId: actor.id,
+      actorName: actor.displayName,
+    };
+    if (extra.target) {
+      entry.targetUserId = extra.target.id;
+      entry.targetUserName = extra.target.displayName;
+    }
+    if (extra.channel) {
+      entry.channelId = extra.channel.id;
+      entry.channelVisibility = extra.channel.visibility;
+      if (extra.channel.visibility === 'public') entry.channelName = extra.channel.name;
+    }
+    if (extra.messageId) entry.messageId = extra.messageId;
+    await this.repo.putAudit(entry);
+  }
 
   private requireAdmin(actor: User): void {
     if (actor.role !== 'admin') throw forbidden('管理者だけができる操作です');

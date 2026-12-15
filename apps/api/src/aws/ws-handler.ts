@@ -21,8 +21,9 @@ export async function handler(event: WsEvent): Promise<APIGatewayProxyResultV2> 
     if (process.env.WEB_ORIGIN && origin !== process.env.WEB_ORIGIN) return { statusCode: 403 };
 
     const userId = await connections.consume(event.queryStringParameters?.ticket ?? '');
-    if (!userId || !(await repo.getUser(userId))) return { statusCode: 403 };
-    await connections.addConnection(connectionId, userId);
+    const user = userId ? await repo.getUser(userId) : null;
+    if (!user || user.suspended) return { statusCode: 403 };
+    await connections.addConnection(connectionId, user.id);
     return { statusCode: 200 };
   }
 

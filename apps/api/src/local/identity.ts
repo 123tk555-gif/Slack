@@ -9,6 +9,7 @@ interface Account {
   passwordHash: Buffer;
   salt: Buffer;
   mustChangePassword: boolean;
+  disabled: boolean;
 }
 
 export type LoginResult =
@@ -44,14 +45,26 @@ export class LocalIdentity implements IdentityAdmin {
       loginId: null,
       ...this.secret(temporaryPassword),
       mustChangePassword: true,
+      disabled: false,
     });
     return { userId, temporaryPassword };
   }
 
   async deleteUser({ id }: { id: string; inviteCode: string }) {
     this.accounts.delete(id);
+    this.revoke(id);
+  }
+
+  /** Cognito の AdminDisableUser / AdminEnableUser と同じ。止めるときはログインも取り消す */
+  async setEnabled({ id }: { id: string; inviteCode: string }, enabled: boolean) {
+    const account = this.accounts.get(id);
+    if (account) account.disabled = !enabled;
+    if (!enabled) this.revoke(id);
+  }
+
+  private revoke(userId: string) {
     for (const [token, entry] of this.tokens) {
-      if (entry.userId === id) this.tokens.delete(token);
+      if (entry.userId === userId) this.tokens.delete(token);
     }
   }
 
@@ -79,6 +92,12 @@ export class LocalIdentity implements IdentityAdmin {
     const account = this.find(name);
     if (!account || !timingSafeEqual(hash(password, account.salt), account.passwordHash)) {
       return { kind: 'failed', message: WRONG };
+    }
+    if (account.disabled) {
+      return {
+        kind: 'failed',
+        message: 'このアカウントは停止されています。管理者に連絡してください',
+      };
     }
     if (account.mustChangePassword || !account.loginId) {
       const session = randomBytes(24).toString('base64url');

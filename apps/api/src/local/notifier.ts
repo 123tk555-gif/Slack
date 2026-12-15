@@ -16,8 +16,8 @@ export class LocalNotifier implements Notifier {
     this.sockets.get(userId)?.delete(socket);
   }
 
-  /** アカウント削除などで、その利用者の接続をすべて切る */
-  disconnectUser(userId: string) {
+  /** アカウントの停止・削除で、その利用者の接続をすべて切る */
+  async disconnect(userId: string) {
     for (const socket of this.sockets.get(userId) ?? []) socket.close(4001, 'signed out');
     this.sockets.delete(userId);
   }

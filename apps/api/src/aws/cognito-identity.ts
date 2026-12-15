@@ -1,6 +1,9 @@
 import {
   AdminCreateUserCommand,
   AdminDeleteUserCommand,
+  AdminDisableUserCommand,
+  AdminEnableUserCommand,
+  AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
   UserNotFoundException,
   UsernameExistsException,
@@ -43,6 +46,17 @@ export class CognitoIdentity implements IdentityAdmin {
       }
       throw error;
     }
+  }
+
+  /** 止めるときは、配ったログイン（リフレッシュトークン）も取り消す */
+  async setEnabled(user: { id: string; inviteCode: string }, enabled: boolean) {
+    const input = { UserPoolId: this.userPoolId, Username: user.inviteCode };
+    if (enabled) {
+      await this.client.send(new AdminEnableUserCommand(input));
+      return;
+    }
+    await this.client.send(new AdminDisableUserCommand(input));
+    await this.client.send(new AdminUserGlobalSignOutCommand(input));
   }
 
   async deleteUser(user: { id: string; inviteCode: string }) {

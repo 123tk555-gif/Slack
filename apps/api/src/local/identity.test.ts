@@ -63,4 +63,25 @@ describe('LocalIdentity（本番の Cognito と同じ流れ）', () => {
       kind: 'failed',
     });
   });
+
+  it('止めるとログインできず、配ったトークンも使えなくなる。再開すると入れる', async () => {
+    const identity = new LocalIdentity();
+    const { userId, temporaryPassword } = await invited(identity);
+    const ok = identity.completeNewPassword(
+      session(identity.login('inv-abcdefgh', temporaryPassword)),
+      'new-password',
+      'taro',
+    );
+    if (ok.kind !== 'ok') throw new Error('ログインできない');
+
+    await identity.setEnabled({ id: userId, inviteCode: 'inv-abcdefgh' }, false);
+    expect(identity.verify(ok.token)).toBeNull();
+    expect(identity.login('taro', 'new-password')).toEqual({
+      kind: 'failed',
+      message: 'このアカウントは停止されています。管理者に連絡してください',
+    });
+
+    await identity.setEnabled({ id: userId, inviteCode: 'inv-abcdefgh' }, true);
+    expect(identity.login('taro', 'new-password')).toMatchObject({ kind: 'ok' });
+  });
 });

@@ -90,6 +90,8 @@ export class SlackChatStack extends Stack {
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      // 操作の記録（監査ログ）は 1 年で自動で消す（ttl のある項目だけが対象）
+      timeToLiveAttribute: 'ttl',
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
@@ -205,11 +207,18 @@ export class SlackChatStack extends Stack {
 
     main.grantReadWriteData(apiFn);
     connections.grantReadWriteData(apiFn);
+    // 配信と、停止・削除した人の接続を切るのに使う
     wsApi.grantManageConnections(apiFn);
-    // 招待と削除だけ。ほかの Cognito の操作はさせない
+    // 招待・削除・一時停止と再開（止めるときはログインも取り消す）だけ。ほかの Cognito の操作はさせない
     apiFn.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ['cognito-idp:AdminCreateUser', 'cognito-idp:AdminDeleteUser'],
+        actions: [
+          'cognito-idp:AdminCreateUser',
+          'cognito-idp:AdminDeleteUser',
+          'cognito-idp:AdminDisableUser',
+          'cognito-idp:AdminEnableUser',
+          'cognito-idp:AdminUserGlobalSignOut',
+        ],
         resources: [userPool.userPoolArn],
       }),
     );

@@ -1,4 +1,5 @@
 import type {
+  AuditPage,
   Channel,
   ChannelSummary,
   CreateChannelInput,
@@ -24,8 +25,15 @@ export class ApiError extends Error {
 
 export type Api = ReturnType<typeof createApi>;
 
-/** apiBase：ローカルは同じ場所の /api、本番は API Gateway の URL */
-export function createApi(auth: AuthClient, onUnauthorized: () => void, apiBase = '/api') {
+/**
+ * apiBase：ローカルは同じ場所の /api、本番は API Gateway の URL。
+ * onUnauthorized：ログインが切れた・停止されたとき。理由の文言を受け取る
+ */
+export function createApi(
+  auth: AuthClient,
+  onUnauthorized: (message: string) => void,
+  apiBase = '/api',
+) {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const token = await auth.getToken();
     let res: Response;
@@ -42,8 +50,10 @@ export function createApi(auth: AuthClient, onUnauthorized: () => void, apiBase 
       throw new ApiError(0, 'サーバーにつながりません。通信環境を確かめてください');
     }
     if (res.status === 401) {
-      onUnauthorized();
-      throw new ApiError(401, 'ログインし直してください');
+      const data = await res.json().catch(() => null);
+      const message: string = data?.error?.message ?? 'ログインし直してください';
+      onUnauthorized(message);
+      throw new ApiError(401, message);
     }
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => null);
@@ -67,6 +77,15 @@ export function createApi(auth: AuthClient, onUnauthorized: () => void, apiBase 
       request<{ user: User; temporaryPassword?: string }>('POST', '/admin/users', input),
     deleteUser: (userId: string) =>
       request<void>('DELETE', `/admin/users/${encodeURIComponent(userId)}`),
+    suspendUser: (userId: string) =>
+      request<User>('POST', `/admin/users/${encodeURIComponent(userId)}/suspend`),
+    reactivateUser: (userId: string) =>
+      request<User>('POST', `/admin/users/${encodeURIComponent(userId)}/reactivate`),
+    audit: (before?: string) =>
+      request<AuditPage>(
+        'GET',
+        `/admin/audit${before ? `?before=${encodeURIComponent(before)}` : ''}`,
+      ),
 
     channels: () => request<ChannelSummary[]>('GET', '/channels'),
     createChannel: (input: CreateChannelInput) => request<Channel>('POST', '/channels', input),
@@ -75,6 +94,8 @@ export function createApi(auth: AuthClient, onUnauthorized: () => void, apiBase 
     members: (id: string) => request<UserProfile[]>('GET', `${ch(id)}/members`),
     addMember: (id: string, userId: string) =>
       request<void>('POST', `${ch(id)}/members`, { userId }),
+    removeMember: (id: string, userId: string) =>
+      request<void>('DELETE', `${ch(id)}/members/${encodeURIComponent(userId)}`),
     markRead: (id: string, at: string) => request<void>('POST', `${ch(id)}/read`, { at }),
 
     messages: (channelId: string, before?: string) =>

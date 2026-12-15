@@ -1,5 +1,6 @@
 import {
   ApiGatewayManagementApiClient,
+  DeleteConnectionCommand,
   GoneException,
   PostToConnectionCommand,
 } from '@aws-sdk/client-apigatewaymanagementapi';
@@ -16,6 +17,20 @@ export class ApiGatewayNotifier implements Notifier {
     private readonly connections: ConnectionStore,
   ) {
     this.client = new ApiGatewayManagementApiClient({ endpoint });
+  }
+
+  async disconnect(userId: string) {
+    const ids = await this.connections.listConnectionIds(userId);
+    await Promise.all(
+      ids.map(async (ConnectionId) => {
+        try {
+          await this.client.send(new DeleteConnectionCommand({ ConnectionId }));
+        } catch (error) {
+          if (!(error instanceof GoneException)) throw error;
+        }
+        await this.connections.removeUserConnection(userId, ConnectionId);
+      }),
+    );
   }
 
   async notify(userIds: string[], event: RealtimeEvent) {

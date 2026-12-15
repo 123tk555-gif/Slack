@@ -1,4 +1,4 @@
-import type { Channel, Message, User } from '@chat/shared';
+import type { AuditEntry, Channel, Message, User } from '@chat/shared';
 import { conflict, notFound } from './errors.ts';
 import type { MentionRecord, Repository } from './ports.ts';
 
@@ -12,6 +12,7 @@ export class MemoryRepository implements Repository {
   private messages = new Map<string, Message>();
   private lastReads = new Map<string, Record<string, string>>();
   private mentions = new Map<string, MentionRecord[]>();
+  private audits: AuditEntry[] = [];
 
   async putUser(user: User) {
     this.users.set(user.id, clone(user));
@@ -20,6 +21,23 @@ export class MemoryRepository implements Repository {
   async setLoginId(userId: string, loginId: string) {
     const user = this.users.get(userId);
     if (user) user.loginId = loginId;
+  }
+
+  async setSuspended(userId: string, suspended: boolean) {
+    const user = this.users.get(userId);
+    if (user) user.suspended = suspended;
+  }
+
+  async putAudit(entry: AuditEntry) {
+    this.audits.push(clone(entry));
+  }
+
+  async listAudit(options: { beforeId?: string; limit: number }) {
+    return this.audits
+      .filter((e) => options.beforeId === undefined || e.id < options.beforeId)
+      .sort((a, b) => b.id.localeCompare(a.id))
+      .slice(0, options.limit)
+      .map(clone);
   }
 
   async getUser(id: string) {

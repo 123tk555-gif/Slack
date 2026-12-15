@@ -9,6 +9,7 @@ const me: User = {
   email: 'me@example.com',
   displayName: '自分',
   role: 'member',
+  suspended: false,
   createdAt: '2026-12-01T00:00:00.000Z',
 };
 

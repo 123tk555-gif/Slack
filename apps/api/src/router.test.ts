@@ -17,8 +17,12 @@ describe('handleApiRequest', () => {
     logs.length = 0;
     service = new ChatService({
       repo: new MemoryRepository(),
-      notifier: { notify: async () => {} },
-      identity: { createUser: async () => ({ userId: 'u1' }), deleteUser: async () => {} },
+      notifier: { notify: async () => {}, disconnect: async () => {} },
+      identity: {
+        createUser: async () => ({ userId: 'u1' }),
+        deleteUser: async () => {},
+        setEnabled: async () => {},
+      },
       tickets: new MemoryTicketStore(),
     });
     ({ user: admin } = await service.bootstrap({ email: 'a@example.com', displayName: 'A' }));
@@ -41,6 +45,11 @@ describe('handleApiRequest', () => {
       status: 200,
       body: { ok: true },
     });
+  });
+
+  it('一時停止された人は、ログインが残っていても 401', async () => {
+    const res = await call({ path: '/channels', actor: { ...admin, suspended: true } });
+    expect(res).toMatchObject({ status: 401, body: { error: { code: 'suspended' } } });
   });
 
   it('ない URL は 404、使えない方法は 405', async () => {

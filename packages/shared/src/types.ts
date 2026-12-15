@@ -11,6 +11,8 @@ export interface User {
   email: string;
   displayName: string;
   role: Role;
+  /** 管理者が一時停止した。停止中はログインできない（アカウントと投稿は残る） */
+  suspended: boolean;
   createdAt: string;
 }
 
@@ -84,6 +86,42 @@ export type RealtimeEvent =
   | { type: 'channel.created'; channel: Channel }
   | { type: 'channel.member_added'; channelId: string; userId: string }
   | { type: 'channel.member_removed'; channelId: string; userId: string };
+
+/**
+ * 操作の記録（監査ログ）。「誰が・いつ・何を」だけを残し、メッセージの本文は残さない。
+ * 名前は記録した時点のもの（あとで名前が変わったり、削除されたりしても読めるように）
+ */
+export type AuditAction =
+  | 'user.invited'
+  | 'user.deleted'
+  | 'user.suspended'
+  | 'user.reactivated'
+  | 'channel.created'
+  | 'channel.joined'
+  | 'channel.left'
+  | 'channel.member_added'
+  | 'channel.member_removed'
+  | 'message.deleted';
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  action: AuditAction;
+  actorId: string;
+  actorName: string;
+  targetUserId?: string;
+  targetUserName?: string;
+  channelId?: string;
+  /** 非公開チャンネルの名前は、参加していない管理者に見せないよう記録しない */
+  channelName?: string;
+  channelVisibility?: ChannelVisibility;
+  messageId?: string;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  nextCursor: string | null;
+}
 
 export interface ApiErrorBody {
   error: { code: string; message: string };

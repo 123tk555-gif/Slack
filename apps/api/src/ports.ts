@@ -1,4 +1,4 @@
-import type { Channel, Message, RealtimeEvent, User } from '@chat/shared';
+import type { AuditEntry, Channel, Message, RealtimeEvent, User } from '@chat/shared';
 
 export interface MentionRecord {
   userId: string;
@@ -14,6 +14,7 @@ export interface Repository {
   putUser(user: User): Promise<void>;
   /** 本人が決めたユーザーID を記録する */
   setLoginId(userId: string, loginId: string): Promise<void>;
+  setSuspended(userId: string, suspended: boolean): Promise<void>;
   getUser(id: string): Promise<User | null>;
   getUserByEmail(email: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
@@ -67,6 +68,11 @@ export interface Repository {
   /** チャンネル ID → 最後に読んだ時刻 */
   getLastReads(userId: string): Promise<Record<string, string>>;
 
+  /** 操作の記録。1 年たつと自動で消える */
+  putAudit(entry: AuditEntry): Promise<void>;
+  /** 新しい順。beforeId より古いものだけ */
+  listAudit(options: { beforeId?: string; limit: number }): Promise<AuditEntry[]>;
+
   putMentions(records: MentionRecord[]): Promise<void>;
   /** 新しい順 */
   listMentions(userId: string, limit: number): Promise<MentionRecord[]>;
@@ -75,6 +81,8 @@ export interface Repository {
 /** リアルタイムの出来事を、指定した利用者の接続中の画面へ届ける */
 export interface Notifier {
   notify(userIds: string[], event: RealtimeEvent): Promise<void>;
+  /** 一時停止・削除した人の接続を、その場で切る */
+  disconnect(userId: string): Promise<void>;
 }
 
 /** ログイン用のアカウント（本番は Cognito）の作成・削除 */
@@ -89,6 +97,8 @@ export interface IdentityAdmin {
   }): Promise<{ userId: string; temporaryPassword?: string }>;
   /** ログインの仕組み側では招待コードが名前なので、利用者の情報を渡す */
   deleteUser(user: { id: string; inviteCode: string }): Promise<void>;
+  /** 一時停止（false）と再開（true）。止めるときは、発行済みのログインも取り消す */
+  setEnabled(user: { id: string; inviteCode: string }, enabled: boolean): Promise<void>;
 }
 
 /**

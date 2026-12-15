@@ -6,9 +6,11 @@ import { PrivacyPolicyLink } from './PrivacyPolicy.tsx';
 interface Props {
   auth: AuthClient;
   onSignedIn: () => void;
+  /** ログイン画面に戻された理由 */
+  notice?: string;
 }
 
-export function LoginPage({ auth, onSignedIn }: Props) {
+export function LoginPage({ auth, onSignedIn, notice }: Props) {
   const [step, setStep] = useState<'login' | 'setup'>('login');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -68,6 +70,11 @@ export function LoginPage({ auth, onSignedIn }: Props) {
     <main className="login-page">
       <div className="login-card">
         <h1>社内チャット</h1>
+        {notice && step === 'login' && (
+          <p className="notice" role="status">
+            {notice}
+          </p>
+        )}
         {step === 'login' ? (
           <form onSubmit={submitLogin}>
             <p className="login-lead">
@@ -158,11 +165,11 @@ export function LoginPage({ auth, onSignedIn }: Props) {
             </button>
           </form>
         )}
-        <p className="login-note">
+        <div className="login-note">
           この社内チャットは、招待された社員だけが使えます。
           <br />
           <PrivacyPolicyLink />
-        </p>
+        </div>
       </div>
     </main>
   );

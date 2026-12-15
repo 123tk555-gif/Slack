@@ -26,13 +26,7 @@ const tickets = new MemoryTicketStore();
 const service = new ChatService({
   repo,
   notifier,
-  identity: {
-    createUser: (input) => identity.createUser(input),
-    deleteUser: async (user) => {
-      await identity.deleteUser(user);
-      notifier.disconnectUser(user.id);
-    },
-  },
+  identity,
   tickets,
 });
 
@@ -165,7 +159,7 @@ server.on('upgrade', async (req, socket, head) => {
   const userId =
     url.pathname === '/ws' ? await tickets.consume(url.searchParams.get('ticket') ?? '') : null;
   const user = userId ? await repo.getUser(userId) : null;
-  if (!user) {
+  if (!user || user.suspended) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;

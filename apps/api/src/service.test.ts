@@ -10,6 +10,10 @@ import { ChatService } from './service.ts';
 
 class RecordingNotifier implements Notifier {
   sent: { userIds: string[]; event: RealtimeEvent }[] = [];
+  disconnected: string[] = [];
+  async disconnect(userId: string) {
+    this.disconnected.push(userId);
+  }
   async notify(userIds: string[], event: RealtimeEvent) {
     this.sent.push({ userIds: [...userIds].sort(), event });
   }
@@ -24,6 +28,10 @@ class FakeIdentity implements IdentityAdmin {
   }
   async deleteUser(user: { id: string }) {
     this.deleted.push(user.id);
+  }
+  enabled = new Map<string, boolean>();
+  async setEnabled(user: { id: string }, enabled: boolean) {
+    this.enabled.set(user.id, enabled);
   }
 }
 
@@ -369,6 +377,121 @@ describe.each(repositories)('ChatService（保存先：%s）', (_name, createRep
         service.markRead(bob, secret.id, { at: '2026-12-01T00:00:00.000Z' }),
         'not_found',
       );
+    });
+  });
+
+  describe('チャンネルから追い出す', () => {
+    it('作った人は参加者を外せ、外された人には出来事が届き、中身は読めなくなる', async () => {
+      const channel = await service.createChannel(alice, { name: 'proj', visibility: 'private' });
+      await service.addMember(alice, channel.id, { userId: bob.id });
+      notifier.sent = [];
+
+      await service.removeMember(alice, channel.id, bob.id);
+      expect(notifier.sent).toEqual([
+        {
+          userIds: [alice.id, bob.id].sort(),
+          event: { type: 'channel.member_removed', channelId: channel.id, userId: bob.id },
+        },
+      ]);
+      await rejects(service.listMessages(bob, channel.id, {}), 'not_found');
+    });
+
+    it('作った人でも管理者でもない参加者は外せない', async () => {
+      const channel = await service.createChannel(alice, { name: 'proj', visibility: 'public' });
+      await service.joinChannel(bob, channel.id);
+      await service.joinChannel(admin, channel.id);
+      await rejects(service.removeMember(bob, channel.id, admin.id), 'forbidden');
+      // 管理者は外せる
+      await service.removeMember(admin, channel.id, bob.id);
+      expect(await repo.isMember(channel.id, bob.id)).toBe(false);
+    });
+
+    it('管理者でも、参加していない非公開チャンネルの参加者は外せない', async () => {
+      const channel = await service.createChannel(alice, { name: 'secret', visibility: 'private' });
+      await service.addMember(alice, channel.id, { userId: bob.id });
+      await rejects(service.removeMember(admin, channel.id, bob.id), 'not_found');
+    });
+
+    it('#general からは外せず、自分は「退出」を使う', async () => {
+      const general = (await service.listChannels(admin))[0]!;
+      await rejects(service.removeMember(admin, general.id, bob.id), 'bad_request');
+      const channel = await service.createChannel(alice, { name: 'proj', visibility: 'public' });
+      await rejects(service.removeMember(alice, channel.id, alice.id), 'bad_request');
+    });
+  });
+
+  describe('アカウントの一時停止', () => {
+    it('止めるとログインの仕組みでも無効になり、接続も切れる。再開すると戻る', async () => {
+      const stopped = await service.suspendUser(admin, bob.id);
+      expect(stopped.suspended).toBe(true);
+      expect(identity.enabled.get(bob.id)).toBe(false);
+      expect(notifier.disconnected).toEqual([bob.id]);
+      expect((await repo.getUser(bob.id))?.suspended).toBe(true);
+
+      const back = await service.reactivateUser(admin, bob.id);
+      expect(back.suspended).toBe(false);
+      expect(identity.enabled.get(bob.id)).toBe(true);
+    });
+
+    it('止めても、参加しているチャンネルと投稿は残る', async () => {
+      const general = (await service.listChannels(bob))[0]!;
+      await service.postMessage(bob, general.id, { text: '残るはず' });
+      await service.suspendUser(admin, bob.id);
+      expect(await repo.isMember(general.id, bob.id)).toBe(true);
+      const page = await service.listMessages(alice, general.id, {});
+      expect(page.messages.map((m) => m.text)).toContain('残るはず');
+    });
+
+    it('管理者以外は止められず、自分自身も止められない', async () => {
+      await rejects(service.suspendUser(alice, bob.id), 'forbidden');
+      await rejects(service.suspendUser(admin, admin.id), 'bad_request');
+    });
+
+    it('削除したときも接続を切る', async () => {
+      await service.deleteUser(admin, bob.id);
+      expect(notifier.disconnected).toEqual([bob.id]);
+    });
+  });
+
+  describe('操作の記録（監査ログ）', () => {
+    it('誰が・何をしたかを新しい順に残し、メッセージの本文は残さない', async () => {
+      const general = (await service.listChannels(alice))[0]!;
+      const message = await service.postMessage(alice, general.id, { text: '秘密の本文' });
+      await service.deleteMessage(alice, general.id, message.id);
+      await service.suspendUser(admin, bob.id);
+
+      const { entries } = await service.listAudit(admin, {});
+      expect(entries.slice(0, 2)).toMatchObject([
+        { action: 'user.suspended', actorName: '管理者', targetUserName: 'ボブ' },
+        {
+          action: 'message.deleted',
+          actorName: 'アリス',
+          channelName: 'general',
+          messageId: message.id,
+        },
+      ]);
+      expect(JSON.stringify(entries)).not.toContain('秘密の本文');
+    });
+
+    it('非公開チャンネルの名前は記録しない', async () => {
+      await service.createChannel(alice, { name: '人事-評価', visibility: 'private' });
+      const { entries } = await service.listAudit(admin, {});
+      expect(entries[0]).toMatchObject({ action: 'channel.created', channelVisibility: 'private' });
+      expect(entries[0]?.channelName).toBeUndefined();
+      expect(JSON.stringify(entries)).not.toContain('人事-評価');
+    });
+
+    it('件数を超える分は、カーソルで続きを読める', async () => {
+      // beforeEach で、管理者の作成と 2 人の招待の 3 件が記録されている
+      const first = await service.listAudit(admin, { limit: '2' });
+      expect(first.entries).toHaveLength(2);
+      const rest = await service.listAudit(admin, { limit: '2', before: first.nextCursor });
+      expect(rest.entries.map((e) => e.action)).toEqual(['user.invited']);
+      expect(rest.nextCursor).toBeNull();
+    });
+
+    it('管理者以外は見られない', async () => {
+      await rejects(service.listAudit(alice, {}), 'forbidden');
     });
   });
 });
