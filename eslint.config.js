@@ -18,6 +18,11 @@ export default tseslint.config(
     },
   },
   {
+    // Node.js で直接動かすスクリプト
+    files: ['**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
+  {
     files: ['apps/web/**/*.tsx', 'apps/web/**/*.ts'],
     plugins: { 'react-hooks': reactHooks },
     rules: {
