@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createChannelSchema,
   inviteUserSchema,
+  loginIdSchema,
   postMessageSchema,
   reactionSchema,
 } from './schemas.ts';
@@ -43,4 +44,17 @@ describe('inviteUserSchema', () => {
       role: 'member',
     });
   });
+});
+
+describe('loginIdSchema', () => {
+  it('大文字は小文字にそろえる', () => {
+    expect(loginIdSchema.parse('Tanaka01')).toBe('tanaka01');
+  });
+
+  it.each(['ab', '1abc', 'tanaka@example.com', 'a b c', 'inv-abc12345', 'a'.repeat(33)])(
+    '「%s」は使えない',
+    (id) => {
+      expect(loginIdSchema.safeParse(id).success).toBe(false);
+    },
+  );
 });

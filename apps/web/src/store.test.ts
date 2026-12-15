@@ -4,6 +4,8 @@ import { initialState, reducer } from './store.ts';
 
 const me: User = {
   id: 'me',
+  loginId: 'me',
+  inviteCode: 'inv-aaaaaaaa',
   email: 'me@example.com',
   displayName: '自分',
   role: 'member',

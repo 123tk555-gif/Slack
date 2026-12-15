@@ -12,6 +12,8 @@ export interface MentionRecord {
  */
 export interface Repository {
   putUser(user: User): Promise<void>;
+  /** 本人が決めたユーザーID を記録する */
+  setLoginId(userId: string, loginId: string): Promise<void>;
   getUser(id: string): Promise<User | null>;
   getUserByEmail(email: string): Promise<User | null>;
   listUsers(): Promise<User[]>;
@@ -77,10 +79,16 @@ export interface Notifier {
 
 /** ログイン用のアカウント（本番は Cognito）の作成・削除 */
 export interface IdentityAdmin {
-  /** 招待する。ローカルでは仮パスワードを返す（本番はメールで届くので返さない） */
-  createUser(email: string): Promise<{ userId: string; temporaryPassword?: string }>;
-  /** Cognito はメールアドレスで消すので、利用者の情報を渡す */
-  deleteUser(user: { id: string; email: string }): Promise<void>;
+  /**
+   * 招待する。初回ログインには招待コードを使う（メールアドレスではログインできない）。
+   * ローカルでは仮パスワードを返す（本番はメールで届くので返さない）
+   */
+  createUser(input: {
+    email: string;
+    inviteCode: string;
+  }): Promise<{ userId: string; temporaryPassword?: string }>;
+  /** ログインの仕組み側では招待コードが名前なので、利用者の情報を渡す */
+  deleteUser(user: { id: string; inviteCode: string }): Promise<void>;
 }
 
 /**

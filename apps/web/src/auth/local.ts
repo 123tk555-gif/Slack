@@ -24,8 +24,8 @@ export class LocalAuthClient implements AuthClient {
     return sessionStorage.getItem(STORAGE_KEY) !== null;
   }
 
-  async signIn(email: string, password: string): Promise<SignInResult> {
-    const data = await post('login', { email, password });
+  async signIn(name: string, password: string): Promise<SignInResult> {
+    const data = await post('login', { loginId: name, password });
     if (data.challenge === 'NEW_PASSWORD_REQUIRED' && data.session) {
       this.session = data.session;
       return { kind: 'new_password_required' };
@@ -34,9 +34,9 @@ export class LocalAuthClient implements AuthClient {
     return { kind: 'signed_in' };
   }
 
-  async completeNewPassword(newPassword: string) {
+  async completeNewPassword(newPassword: string, loginId: string) {
     if (!this.session) throw new AuthError('もう一度ログインしてください');
-    const data = await post('new-password', { session: this.session, newPassword });
+    const data = await post('new-password', { session: this.session, newPassword, loginId });
     this.session = null;
     sessionStorage.setItem(STORAGE_KEY, data.token ?? '');
   }

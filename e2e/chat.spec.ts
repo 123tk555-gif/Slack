@@ -2,9 +2,9 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const DEV_PASSWORD = 'password123';
 
-async function login(page: Page, email: string, password = DEV_PASSWORD) {
+async function login(page: Page, name: string, password = DEV_PASSWORD) {
   await page.goto('/');
-  await page.getByLabel('メールアドレス').fill(email);
+  await page.getByLabel('ユーザーID（はじめての方は招待コード）').fill(name);
   await page.getByLabel('パスワード', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'ログイン' }).click();
 }
@@ -27,27 +27,46 @@ test('招待からリアルタイムのやり取り・スレッド・リアク�
 
   // 1. 管理者が社員を招待する
   const admin = await newUserPage(browser);
-  await login(admin, 'admin@example.com');
+  await login(admin, 'admin');
   await sidebar(admin).getByRole('button', { name: '利用者の管理' }).click();
   await admin.getByLabel('メールアドレス').fill(email);
   await admin.getByLabel('表示名').fill(`新人${suffix}`);
   await admin.getByRole('button', { name: '招待する' }).click();
   const notice = await admin.getByRole('status').filter({ hasText: '仮パスワード' }).textContent();
+  const inviteCode = /招待コード：(\S+)/.exec(notice ?? '')?.[1];
   const temporaryPassword = /仮パスワード：(\S+?)（/.exec(notice ?? '')?.[1];
+  expect(inviteCode).toMatch(/^inv-/);
   expect(temporaryPassword).toBeTruthy();
 
-  // 2. 招待された人が仮パスワードでログインし、自分のパスワードを決める
+  // 2. 招待された人は、メールアドレスではログインできない
   const newbie = await newUserPage(browser);
   await login(newbie, email, temporaryPassword);
+  await expect(newbie.getByRole('alert')).toHaveText('ユーザーIDかパスワードが違います');
+
+  // 3. 招待コードと仮パスワードでログインし、自分のユーザーID とパスワードを決める
+  const loginId = `new.${suffix}`;
+  await login(newbie, inviteCode!, temporaryPassword);
   await expect(newbie.getByText('はじめてのログインです')).toBeVisible();
+  await newbie.getByLabel('ユーザーID', { exact: true }).fill('admin');
   await newbie.getByLabel('新しいパスワード', { exact: true }).fill('my-password-1');
   await newbie.getByLabel('新しいパスワード（確認）').fill('my-password-1');
-  await newbie.getByRole('button', { name: 'パスワードを決めて始める' }).click();
+  await newbie.getByRole('button', { name: 'ユーザーID とパスワードを決めて始める' }).click();
+  await expect(newbie.getByRole('alert')).toHaveText('このユーザーIDはすでに使われています');
+  await newbie.getByLabel('ユーザーID', { exact: true }).fill(loginId);
+  await newbie.getByRole('button', { name: 'ユーザーID とパスワードを決めて始める' }).click();
   await expect(newbie.getByRole('heading', { name: /general/ })).toBeVisible();
 
-  // 3. 田中さんが公開チャンネルを作る
+  // 4. ログアウトして、決めたユーザーID で入り直せる。管理者の一覧にも ID が出る
+  await sidebar(newbie).getByRole('button', { name: 'ログアウト' }).click();
+  await login(newbie, loginId, 'my-password-1');
+  await expect(newbie.getByRole('heading', { name: /general/ })).toBeVisible();
+  await admin.reload();
+  await sidebar(admin).getByRole('button', { name: '利用者の管理' }).click();
+  await expect(admin.getByRole('cell', { name: loginId })).toBeVisible();
+
+  // 5. 田中さんが公開チャンネルを作る
   const tanaka = await newUserPage(browser);
-  await login(tanaka, 'tanaka@example.com');
+  await login(tanaka, 'tanaka');
   await sidebar(tanaka).getByRole('button', { name: '＋ チャンネルを作る' }).click();
   await tanaka.getByLabel('名前').fill(channelName);
   await tanaka.getByRole('button', { name: '作る', exact: true }).click();
@@ -117,7 +136,7 @@ test('招待からリアルタイムのやり取り・スレッド・リアク�
 test('管理者でも、参加していない非公開チャンネルは見えず、検索にも出ない', async ({ browser }) => {
   // 初期データで、佐藤さんが「企画-非公開」に「新企画のメモ」を投稿している
   const admin = await newUserPage(browser);
-  await login(admin, 'admin@example.com');
+  await login(admin, 'admin');
   await expect(admin.getByRole('heading', { name: /general/ })).toBeVisible();
   await expect(channelButton(admin, '企画-非公開')).toHaveCount(0);
 
@@ -131,12 +150,12 @@ test('管理者でも、参加していない非公開チャンネルは見え�
   await expect(admin.getByText('見つかりませんでした。')).toBeVisible();
 
   const sato = await newUserPage(browser);
-  await login(sato, 'sato@example.com');
+  await login(sato, 'sato');
   await expect(channelButton(sato, '企画-非公開')).toBeVisible();
 });
 
 test('日本語入力の変換を確定する Enter では送信しない', async ({ page }) => {
-  await login(page, 'sato@example.com');
+  await login(page, 'sato');
   const box = page.getByRole('combobox', { name: /へのメッセージ/ });
   await box.fill('変換中の文字');
   // 変換中（isComposing）の Enter を再現する

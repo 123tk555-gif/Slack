@@ -27,8 +27,8 @@ export function AdminView() {
       const { user, temporaryPassword } = await api.inviteUser({ email, displayName, role });
       setNotice(
         temporaryPassword
-          ? `${user.displayName}さんを招待しました。仮パスワード：${temporaryPassword}（ローカル開発用の表示です。本番ではメールで届きます）`
-          : `${user.displayName}さんを招待しました。仮パスワードがメールで届きます。`,
+          ? `${user.displayName}さんを招待しました。招待コード：${user.inviteCode} 仮パスワード：${temporaryPassword}（ローカル開発用の表示です。本番ではメールで届きます）`
+          : `${user.displayName}さんを招待しました。招待コードと仮パスワードがメールで届きます。初回ログインで、本人がユーザーID を決めます。`,
       );
       setEmail('');
       setDisplayName('');
@@ -45,7 +45,7 @@ export function AdminView() {
   async function removeUser(user: User) {
     if (
       !window.confirm(
-        `${user.displayName}さん（${user.email}）のアカウントを削除しますか？\nこの人はログインできなくなります。`,
+        `${user.displayName}さん（${user.loginId ?? user.email}）のアカウントを削除しますか？\nこの人はログインできなくなります。`,
       )
     ) {
       return;
@@ -74,7 +74,7 @@ export function AdminView() {
         <form className="form invite-form" onSubmit={invite}>
           <h3>社員を招待する</h3>
           <label>
-            メールアドレス
+            メールアドレス（招待メールの送り先）
             <input
               type="email"
               required
@@ -119,6 +119,7 @@ export function AdminView() {
             <thead>
               <tr>
                 <th scope="col">表示名</th>
+                <th scope="col">ユーザーID</th>
                 <th scope="col">メールアドレス</th>
                 <th scope="col">権限</th>
                 <th scope="col">招待日時</th>
@@ -131,6 +132,7 @@ export function AdminView() {
               {users.map((user) => (
                 <tr key={user.id}>
                   <td>{user.displayName}</td>
+                  <td>{user.loginId ?? <span className="muted">未設定（初回ログイン前）</span>}</td>
                   <td>{user.email}</td>
                   <td>{user.role === 'admin' ? '管理者' : '一般'}</td>
                   <td>{formatDateTime(user.createdAt)}</td>

@@ -8,7 +8,11 @@ function translate(error: unknown): AuthError {
   switch ((error as { name?: string } | null)?.name) {
     case 'NotAuthorizedException':
     case 'UserNotFoundException':
-      return new AuthError('メールアドレスかパスワードが違います');
+      return new AuthError('ユーザーIDかパスワードが違います');
+    case 'AliasExistsException':
+      return new AuthError('このユーザーIDはすでに使われています');
+    case 'InvalidParameterException':
+      return new AuthError('入力した内容が正しくありません。ユーザーID の形を確かめてください');
     case 'InvalidPasswordException':
       return new AuthError('パスワードは 8 文字以上にしてください');
     case 'PasswordResetRequiredException':
@@ -44,20 +48,24 @@ export class CognitoAuthClient implements AuthClient {
     return (await this.getToken()) !== null;
   }
 
-  async signIn(email: string, password: string): Promise<SignInResult> {
+  async signIn(name: string, password: string): Promise<SignInResult> {
     // 前のログインが残っていると signIn できないので、先に消す
     if ((await this.getToken()) !== null) await this.auth.signOut();
     try {
-      const out = await this.auth.signIn({ username: email.trim().toLowerCase(), password });
+      const out = await this.auth.signIn({ username: name.trim().toLowerCase(), password });
       return this.next(out);
     } catch (e) {
       throw translate(e);
     }
   }
 
-  async completeNewPassword(newPassword: string) {
+  async completeNewPassword(newPassword: string, loginId: string) {
     try {
-      const out = await this.auth.confirmSignIn({ challengeResponse: newPassword });
+      // 決めたユーザーID は preferred_username として登録され、次からのログインに使える
+      const out = await this.auth.confirmSignIn({
+        challengeResponse: newPassword,
+        options: { userAttributes: { preferred_username: loginId } },
+      });
       if (this.next(out).kind !== 'signed_in') throw new AuthError('ログインできませんでした');
     } catch (e) {
       throw e instanceof AuthError ? e : translate(e);

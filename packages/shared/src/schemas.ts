@@ -39,6 +39,23 @@ export const reactionSchema = z.object({ emoji: z.enum(REACTION_EMOJIS) });
 
 export const markReadSchema = z.object({ at: z.string().datetime() });
 
+/** ログインに使うユーザーID：英小文字で始まり、英小文字・数字・「.」「_」「-」で 3〜32 文字 */
+export const LOGIN_ID_PATTERN = /^[a-z][a-z0-9._-]{2,31}$/;
+/** 招待コードは inv- で始まる。見分けがつくよう、ユーザーID には使わせない */
+export const INVITE_CODE_PREFIX = 'inv-';
+
+export const loginIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    LOGIN_ID_PATTERN,
+    'ユーザーID は英小文字で始め、英小文字・数字・「.」「_」「-」で 3〜32 文字にしてください',
+  )
+  .refine((id) => !id.startsWith(INVITE_CODE_PREFIX), {
+    message: `「${INVITE_CODE_PREFIX}」で始まるユーザーID は使えません`,
+  });
+
 export const inviteUserSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   displayName: trimmed(LIMITS.displayName),

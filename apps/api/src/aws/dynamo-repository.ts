@@ -113,6 +113,18 @@ export class DynamoRepository implements Repository {
     );
   }
 
+  async setLoginId(userId: string, loginId: string) {
+    await this.db.send(
+      new UpdateCommand({
+        TableName: this.table,
+        Key: { PK: `USER#${userId}`, SK: 'PROFILE' },
+        UpdateExpression: 'SET loginId = :loginId',
+        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeValues: { ':loginId': loginId },
+      }),
+    );
+  }
+
   async getUser(id: string) {
     const item = await this.get<User>(`USER#${id}`, 'PROFILE');
     return item ? toUser(item) : null;
@@ -534,6 +546,8 @@ export const SEARCH_SCAN_PER_CHANNEL = 2000;
 function toUser(i: User): User {
   return {
     id: i.id,
+    loginId: i.loginId ?? null,
+    inviteCode: i.inviteCode,
     email: i.email,
     displayName: i.displayName,
     role: i.role,

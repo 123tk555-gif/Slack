@@ -2,6 +2,7 @@ import {
   createChannelSchema,
   editMessageSchema,
   extractMentionIds,
+  loginIdSchema,
   inviteUserSchema,
   markReadSchema,
   pageQuerySchema,
@@ -20,7 +21,7 @@ import {
   type UserProfile,
 } from '@chat/shared';
 import { AppError, badRequest, forbidden, notFound } from './errors.ts';
-import { idCeilingAt, newId } from './ids.ts';
+import { idCeilingAt, newId, newInviteCode } from './ids.ts';
 import type { IdentityAdmin, Notifier, Repository, TicketStore } from './ports.ts';
 
 /** 招待された人が最初に入るチャンネル */
@@ -72,9 +73,12 @@ export class ChatService {
     const existing = await this.repo.getUserByEmail(email);
     if (existing) return { user: existing, temporaryPassword: undefined, general };
 
-    const { userId, temporaryPassword } = await this.identity.createUser(email);
+    const inviteCode = newInviteCode();
+    const { userId, temporaryPassword } = await this.identity.createUser({ email, inviteCode });
     const user: User = {
       id: userId,
+      loginId: null,
+      inviteCode,
       email,
       displayName,
       role: 'admin',
@@ -104,6 +108,18 @@ export class ChatService {
     return actor;
   }
 
+  /**
+   * 本人が初回ログインで決めたユーザーID を、こちらの記録にも写す。
+   * ID の重複はログインの仕組み（Cognito）が防ぐので、ここでは形だけ確かめる
+   */
+  async syncLoginId(actor: User, loginId: string | undefined): Promise<User> {
+    if (!loginId || actor.loginId === loginId) return actor;
+    const parsed = loginIdSchema.safeParse(loginId);
+    if (!parsed.success) return actor;
+    await this.repo.setLoginId(actor.id, parsed.data);
+    return { ...actor, loginId: parsed.data };
+  }
+
   /** リアルタイム接続用の使い捨てチケット */
   async issueRealtimeTicket(actor: User): Promise<{ ticket: string }> {
     return { ticket: await this.tickets.issue(actor.id) };
@@ -127,9 +143,15 @@ export class ChatService {
     if (await this.repo.getUserByEmail(input.email)) {
       throw new AppError('conflict', 'このメールアドレスはすでに招待されています');
     }
-    const { userId, temporaryPassword } = await this.identity.createUser(input.email);
+    const inviteCode = newInviteCode();
+    const { userId, temporaryPassword } = await this.identity.createUser({
+      email: input.email,
+      inviteCode,
+    });
     const user: User = {
       id: userId,
+      loginId: null,
+      inviteCode,
       email: input.email,
       displayName: input.displayName,
       role: input.role,
@@ -147,7 +169,7 @@ export class ChatService {
     const target = await this.repo.getUser(userId);
     if (!target) throw notFound('利用者が見つかりません');
 
-    await this.identity.deleteUser({ id: target.id, email: target.email });
+    await this.identity.deleteUser({ id: target.id, inviteCode: target.inviteCode });
     for (const channelId of await this.repo.listChannelIdsForUser(userId)) {
       await this.repo.removeMember(channelId, userId);
       await this.notifyChannel(channelId, { type: 'channel.member_removed', channelId, userId });

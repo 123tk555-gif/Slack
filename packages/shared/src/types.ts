@@ -3,6 +3,11 @@ export type Role = 'admin' | 'member';
 
 export interface User {
   id: string;
+  /** ログインに使う ID。本人が初回ログインで決めるまでは null */
+  loginId: string | null;
+  /** 招待メールで届く、初回ログイン用のコード（ログインの仕組み側の名前） */
+  inviteCode: string;
+  /** 招待メールの送り先。ログインには使わない */
   email: string;
   displayName: string;
   role: Role;

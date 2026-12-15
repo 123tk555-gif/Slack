@@ -28,8 +28,12 @@ export async function handler(
   }
 
   // Cognito の利用者 ID（sub）で、招待済みの利用者かを確かめる。削除された人は null になる
-  const sub = event.requestContext.authorizer?.jwt?.claims?.sub;
-  const actor = typeof sub === 'string' ? await repo.getUser(sub) : null;
+  const claims = event.requestContext.authorizer?.jwt?.claims ?? {};
+  const user = typeof claims.sub === 'string' ? await repo.getUser(claims.sub) : null;
+  // 本人が初回ログインで決めたユーザーID（Cognito の preferred_username）を、こちらの記録にも写す
+  const loginId =
+    typeof claims.preferred_username === 'string' ? claims.preferred_username : undefined;
+  const actor = user ? await service.syncLoginId(user, loginId) : null;
 
   const res = await handleApiRequest(
     service,

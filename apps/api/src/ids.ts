@@ -29,3 +29,11 @@ export function idCeilingAt(iso: string): string {
 }
 
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** 招待コード（初回ログイン用）。読み間違えやすい文字（0/o、1/l/i）は使わない */
+const INVITE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+export function newInviteCode(): string {
+  let code = '';
+  for (const byte of randomBytes(8)) code += INVITE_ALPHABET[byte % INVITE_ALPHABET.length];
+  return `inv-${code}`;
+}

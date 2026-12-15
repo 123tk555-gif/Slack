@@ -20,6 +20,14 @@ describe('SlackChatStack', () => {
     });
   });
 
+  it('ログインはユーザーID（preferred_username）で、メールアドレスでは入れない', () => {
+    template.hasResourceProperties('AWS::Cognito::UserPool', {
+      AliasAttributes: ['preferred_username'],
+      UsernameAttributes: Match.absent(),
+      UsernameConfiguration: { CaseSensitive: false },
+    });
+  });
+
   it('利用者とメッセージのデータは、スタックを消しても残る', () => {
     template.hasResource('AWS::Cognito::UserPool', {
       DeletionPolicy: 'Retain',

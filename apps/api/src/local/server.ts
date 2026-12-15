@@ -27,7 +27,7 @@ const service = new ChatService({
   repo,
   notifier,
   identity: {
-    createUser: (email) => identity.createUser(email),
+    createUser: (input) => identity.createUser(input),
     deleteUser: async (user) => {
       await identity.deleteUser(user);
       notifier.disconnectUser(user.id);
@@ -68,8 +68,10 @@ function bearer(req: IncomingMessage): string | undefined {
 }
 
 async function actorFrom(token: string | undefined): Promise<User | null> {
-  const userId = identity.verify(token);
-  return userId ? repo.getUser(userId) : null;
+  const verified = identity.verify(token);
+  const user = verified ? await repo.getUser(verified.userId) : null;
+  // 本番で Cognito のトークンから写すのと同じく、本人が決めたユーザーID を記録に写す
+  return user ? service.syncLoginId(user, verified?.loginId ?? undefined) : null;
 }
 
 function parseJson(raw: string | null): Record<string, unknown> {
@@ -86,9 +88,7 @@ function sendLoginResult(res: ServerResponse, result: LoginResult) {
   if (result.kind === 'new_password_required') {
     return send(res, 200, { challenge: 'NEW_PASSWORD_REQUIRED', session: result.session });
   }
-  return send(res, 401, {
-    error: { code: 'unauthorized', message: 'メールアドレスかパスワードが違います' },
-  });
+  return send(res, 401, { error: { code: 'unauthorized', message: result.message } });
 }
 
 /** 本番の Cognito の代わりになる、ローカル専用のログイン API */
@@ -97,7 +97,7 @@ function handleAuth(path: string, raw: string | null, req: IncomingMessage, res:
   const str = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : '');
 
   if (path === '/api/auth/login') {
-    return sendLoginResult(res, identity.login(str('email'), str('password')));
+    return sendLoginResult(res, identity.login(str('loginId'), str('password')));
   }
   if (path === '/api/auth/new-password') {
     if (str('newPassword').length < MIN_PASSWORD_LENGTH) {
@@ -108,7 +108,10 @@ function handleAuth(path: string, raw: string | null, req: IncomingMessage, res:
         },
       });
     }
-    return sendLoginResult(res, identity.completeNewPassword(str('session'), str('newPassword')));
+    return sendLoginResult(
+      res,
+      identity.completeNewPassword(str('session'), str('newPassword'), str('loginId')),
+    );
   }
   if (path === '/api/auth/logout') {
     const token = bearer(req);

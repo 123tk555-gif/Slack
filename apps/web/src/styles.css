@@ -214,6 +214,12 @@ h3 {
   color: var(--muted);
 }
 
+.field-hint {
+  margin: -10px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .form-error {
   margin: 0;
   color: var(--danger);

@@ -4,9 +4,10 @@ export type SignInResult = { kind: 'signed_in' } | { kind: 'new_password_require
 export interface AuthClient {
   /** 前回のログインが残っていれば true */
   restore(): Promise<boolean>;
-  signIn(email: string, password: string): Promise<SignInResult>;
-  /** 招待後の初回ログインで、自分のパスワードを決める */
-  completeNewPassword(newPassword: string): Promise<void>;
+  /** name はユーザーID。まだ決めていない人は招待コード */
+  signIn(name: string, password: string): Promise<SignInResult>;
+  /** 招待後の初回ログインで、自分のユーザーID とパスワードを決める */
+  completeNewPassword(newPassword: string, loginId: string): Promise<void>;
   signOut(): Promise<void>;
   /** API に付けるトークン。ログインしていなければ null */
   getToken(): Promise<string | null>;

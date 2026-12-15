@@ -121,6 +121,18 @@ describe.each(repositories)('ChatService（保存先：%s）', (_name, createRep
       await rejects(service.deleteUser(admin, admin.id), 'bad_request');
     });
 
+    it('招待した人には招待コードがあり、ユーザーID は初回ログインまで空', async () => {
+      expect(alice.inviteCode).toMatch(/^inv-[a-z2-9]{8}$/);
+      expect(alice.loginId).toBeNull();
+    });
+
+    it('本人が決めたユーザーID を記録に写す（形の正しくないものは写さない）', async () => {
+      const synced = await service.syncLoginId(alice, 'alice');
+      expect(synced.loginId).toBe('alice');
+      expect((await repo.getUser(alice.id))?.loginId).toBe('alice');
+      expect((await service.syncLoginId(synced, 'Bad ID')).loginId).toBe('alice');
+    });
+
     it('利用者一覧にメールアドレスは含まれない', async () => {
       const profiles = await service.listUserProfiles(alice);
       expect(profiles[0]).toEqual({ id: expect.any(String), displayName: expect.any(String) });

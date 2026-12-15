@@ -6,9 +6,9 @@ import type { LocalIdentity } from './identity.ts';
 export const DEV_PASSWORD = 'password123';
 
 export const DEV_USERS = [
-  { email: 'admin@example.com', displayName: '管理者' },
-  { email: 'tanaka@example.com', displayName: '田中' },
-  { email: 'sato@example.com', displayName: '佐藤' },
+  { loginId: 'admin', email: 'admin@example.com', displayName: '管理者' },
+  { loginId: 'tanaka', email: 'tanaka@example.com', displayName: '田中' },
+  { loginId: 'sato', email: 'sato@example.com', displayName: '佐藤' },
 ] as const;
 
 /** 画面を触ってすぐ試せるよう、利用者・チャンネル・メッセージを用意する */
@@ -17,13 +17,14 @@ export async function seed(service: ChatService, identity: LocalIdentity) {
 
   const [adminInput, ...memberInputs] = DEV_USERS;
   const { user: admin, general } = await service.bootstrap(adminInput);
-  identity.setPassword(admin.id, admin.email, DEV_PASSWORD);
+  identity.setCredentials(admin.id, adminInput.loginId, DEV_PASSWORD);
+  await service.syncLoginId(admin, adminInput.loginId);
 
   const members = [];
   for (const input of memberInputs) {
     const { user } = await service.inviteUser(admin, input);
-    identity.setPassword(user.id, user.email, DEV_PASSWORD);
-    members.push(user);
+    identity.setCredentials(user.id, input.loginId, DEV_PASSWORD);
+    members.push(await service.syncLoginId(user, input.loginId));
   }
   const [tanaka, sato] = members as [(typeof members)[0], (typeof members)[0]];
 
@@ -54,5 +55,5 @@ export async function seed(service: ChatService, identity: LocalIdentity) {
   await service.postMessage(sato, secret.id, { text: '新企画のメモ' });
 
   console.log('ローカル用の初期データを作りました（SEED=0 で無効化）');
-  for (const { email } of DEV_USERS) console.log(`  ${email} / ${DEV_PASSWORD}`);
+  for (const { loginId } of DEV_USERS) console.log(`  ユーザーID ${loginId} / ${DEV_PASSWORD}`);
 }

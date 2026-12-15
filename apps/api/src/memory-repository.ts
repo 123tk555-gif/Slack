@@ -17,6 +17,11 @@ export class MemoryRepository implements Repository {
     this.users.set(user.id, clone(user));
   }
 
+  async setLoginId(userId: string, loginId: string) {
+    const user = this.users.get(userId);
+    if (user) user.loginId = loginId;
+  }
+
   async getUser(id: string) {
     const user = this.users.get(id);
     return user ? clone(user) : null;

@@ -115,13 +115,19 @@ export class SlackChatStack extends Stack {
     const webOrigin = `https://${web.distribution.distributionDomainName}`;
 
     // ---- ログイン ----
-    // 社内専用（電気通信事業法の届出が要らない前提）を守るため、自分で登録する入口は作らない
+    // 社内専用（電気通信事業法の届出が要らない前提）を守るため、自分で登録する入口は作らない。
+    // Cognito 上の名前（username）は招待コード。本人は初回ログインでユーザーID（preferred_username）を決め、
+    // 次からはそれでログインする。メールアドレスは招待メールの送り先で、ログインには使わない。
+    // ※ ログインに使う項目は、作ったあとから変えられない
     const userPool = new cognito.UserPool(this, 'Users', {
       featurePlan: cognito.FeaturePlan.LITE,
       selfSignUpEnabled: false,
-      signInAliases: { email: true },
+      signInAliases: { username: true, preferredUsername: true },
       signInCaseSensitive: false,
-      standardAttributes: { email: { required: true, mutable: true } },
+      standardAttributes: {
+        email: { required: true, mutable: true },
+        preferredUsername: { required: false, mutable: true },
+      },
       // 画面の確認（MIN_PASSWORD_LENGTH）と合わせる: 8 文字以上、文字の種類は問わない
       passwordPolicy: {
         minLength: 8,
@@ -138,10 +144,11 @@ export class SlackChatStack extends Stack {
           '社内チャットに招待されました。',
           '',
           `ログイン画面: ${webOrigin}`,
-          'メールアドレス: {username}',
+          '招待コード: {username}',
           '仮パスワード: {####}',
           '',
-          '初めてログインしたときに、ご自分のパスワードを決めてください。仮パスワードの期限は 7 日です。',
+          '初めてのログインでは、ユーザーID の欄に招待コードを入れてください。',
+          'そのあと、次から使うご自分のユーザーID とパスワードを決めます。仮パスワードの期限は 7 日です。',
           '心当たりがなければ、このメールは捨ててください。',
         ].join('<br>'),
       },
