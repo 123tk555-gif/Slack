@@ -32,8 +32,11 @@ export function App() {
   }, [auth]);
 
   const api = useMemo(
-    () => (auth ? createApi(auth, () => setPhase({ kind: 'signed_out' })) : null),
-    [auth],
+    () =>
+      auth && config
+        ? createApi(auth, () => setPhase({ kind: 'signed_out' }), config.apiUrl ?? '/api')
+        : null,
+    [auth, config],
   );
 
   const enter = useCallback(async () => {
@@ -81,7 +84,6 @@ export function App() {
       me={phase.me}
       api={api}
       wsUrl={websocketUrl(config)}
-      getToken={() => auth.getToken()}
       onSignOut={signOut}
     >
       <ChatLayout />

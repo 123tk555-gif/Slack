@@ -24,12 +24,13 @@ export class ApiError extends Error {
 
 export type Api = ReturnType<typeof createApi>;
 
-export function createApi(auth: AuthClient, onUnauthorized: () => void) {
+/** apiBase：ローカルは同じ場所の /api、本番は API Gateway の URL */
+export function createApi(auth: AuthClient, onUnauthorized: () => void, apiBase = '/api') {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const token = await auth.getToken();
     let res: Response;
     try {
-      res = await fetch(`/api${path}`, {
+      res = await fetch(`${apiBase}${path}`, {
         method,
         headers: {
           ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -59,6 +60,7 @@ export function createApi(auth: AuthClient, onUnauthorized: () => void) {
   return {
     me: () => request<User>('GET', '/me'),
     users: () => request<UserProfile[]>('GET', '/users'),
+    realtimeTicket: () => request<{ ticket: string }>('POST', '/realtime/ticket'),
 
     adminUsers: () => request<User[]>('GET', '/admin/users'),
     inviteUser: (input: InviteUserInput) =>

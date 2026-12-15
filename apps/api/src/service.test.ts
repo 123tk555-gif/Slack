@@ -2,7 +2,10 @@ import { mentionToken, type RealtimeEvent, type User } from '@chat/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppError } from './errors.ts';
 import { MemoryRepository } from './memory-repository.ts';
-import type { IdentityAdmin, Notifier } from './ports.ts';
+import { MemoryTicketStore } from './memory-tickets.ts';
+import type { IdentityAdmin, Notifier, Repository } from './ports.ts';
+import { DynamoRepository } from './aws/dynamo-repository.ts';
+import { DYNAMO_ENDPOINT, createMainTable, localClient } from './aws/test-tables.ts';
 import { ChatService } from './service.ts';
 
 class RecordingNotifier implements Notifier {
@@ -19,8 +22,8 @@ class FakeIdentity implements IdentityAdmin {
     this.seq += 1;
     return { userId: `user${this.seq}`, temporaryPassword: 'temp-pass' };
   }
-  async deleteUser(userId: string) {
-    this.deleted.push(userId);
+  async deleteUser(user: { id: string }) {
+    this.deleted.push(user.id);
   }
 }
 
@@ -34,8 +37,25 @@ async function rejects(promise: Promise<unknown>, code: string) {
   await expect(promise).rejects.toSatisfy((e) => e instanceof AppError && e.code === code);
 }
 
-describe('ChatService', () => {
-  let repo: MemoryRepository;
+/**
+ * 同じ確かめを、メモリ版と DynamoDB 版の両方で流す。
+ * DynamoDB 版は DYNAMO_ENDPOINT（DynamoDB Local）があるときだけ
+ */
+const repositories: [string, () => Promise<Repository>][] = [
+  ['メモリ', async () => new MemoryRepository()],
+];
+if (DYNAMO_ENDPOINT) {
+  repositories.push([
+    'DynamoDB',
+    async () => {
+      const client = localClient();
+      return new DynamoRepository(await createMainTable(client), client);
+    },
+  ]);
+}
+
+describe.each(repositories)('ChatService（保存先：%s）', (_name, createRepository) => {
+  let repo: Repository;
   let notifier: RecordingNotifier;
   let identity: FakeIdentity;
   let service: ChatService;
@@ -44,10 +64,16 @@ describe('ChatService', () => {
   let bob: User;
 
   beforeEach(async () => {
-    repo = new MemoryRepository();
+    repo = await createRepository();
     notifier = new RecordingNotifier();
     identity = new FakeIdentity();
-    service = new ChatService({ repo, notifier, identity, now: steppingClock() });
+    service = new ChatService({
+      repo,
+      notifier,
+      identity,
+      tickets: new MemoryTicketStore(),
+      now: steppingClock(),
+    });
     ({ user: admin } = await service.bootstrap({
       email: 'admin@example.com',
       displayName: '管理者',

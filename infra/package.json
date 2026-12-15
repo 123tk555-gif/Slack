@@ -1,0 +1,22 @@
+{
+  "name": "@chat/infra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "cdk": "cdk",
+    "synth": "cdk synth --quiet",
+    "typecheck": "tsc --noEmit",
+    "smoke": "tsx bin/smoke.ts"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "aws-cdk": "^2.1148.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "10.8.1",
+    "ws": "^8.23.2"
+  }
+}

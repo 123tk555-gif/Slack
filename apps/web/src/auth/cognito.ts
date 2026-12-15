@@ -10,7 +10,7 @@ function translate(error: unknown): AuthError {
     case 'UserNotFoundException':
       return new AuthError('メールアドレスかパスワードが違います');
     case 'InvalidPasswordException':
-      return new AuthError('パスワードは 8 文字以上で、英小文字と数字を含めてください');
+      return new AuthError('パスワードは 8 文字以上にしてください');
     case 'PasswordResetRequiredException':
       return new AuthError('パスワードの再設定が必要です。管理者に連絡してください');
     case 'TooManyRequestsException':

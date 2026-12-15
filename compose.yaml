@@ -1,0 +1,9 @@
+# DynamoDB 版の保存先をテストするための DynamoDB Local。
+#   docker compose up -d dynamodb
+#   DYNAMO_ENDPOINT=http://localhost:8000 npm test
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: -jar DynamoDBLocal.jar -inMemory -sharedDb
+    ports:
+      - '127.0.0.1:8000:8000'

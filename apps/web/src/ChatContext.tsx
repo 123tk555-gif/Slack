@@ -57,12 +57,11 @@ interface ProviderProps {
   me: User;
   api: Api;
   wsUrl: string;
-  getToken: () => Promise<string | null>;
   onSignOut: () => void;
   children: ReactNode;
 }
 
-export function ChatProvider({ me, api, wsUrl, getToken, onSignOut, children }: ProviderProps) {
+export function ChatProvider({ me, api, wsUrl, onSignOut, children }: ProviderProps) {
   const [state, dispatch] = useReducer(reducer, me, initialState);
   const [error, setError] = useState<string | null>(null);
 
@@ -200,7 +199,7 @@ export function ChatProvider({ me, api, wsUrl, getToken, onSignOut, children }: 
 
     return connectRealtime({
       url: wsUrl,
-      getToken,
+      getTicket: async () => (await api.realtimeTicket()).ticket,
       onEvent: handle,
       onState: (s) => dispatch({ type: 'connection', state: s }),
       onReconnect: () => {
@@ -216,7 +215,7 @@ export function ChatProvider({ me, api, wsUrl, getToken, onSignOut, children }: 
         }
       },
     });
-  }, [api, getToken, loadLatest, me.id, refreshChannels, refreshUsers, wsUrl]);
+  }, [api, loadLatest, me.id, refreshChannels, refreshUsers, wsUrl]);
 
   const actions = useMemo<ChatActions>(
     () => ({

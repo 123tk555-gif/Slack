@@ -21,7 +21,7 @@ import {
 } from '@chat/shared';
 import { AppError, badRequest, forbidden, notFound } from './errors.ts';
 import { idCeilingAt, newId } from './ids.ts';
-import type { IdentityAdmin, Notifier, Repository } from './ports.ts';
+import type { IdentityAdmin, Notifier, Repository, TicketStore } from './ports.ts';
 
 /** 招待された人が最初に入るチャンネル */
 export const DEFAULT_CHANNEL_NAME = 'general';
@@ -34,6 +34,7 @@ export interface ServiceDeps {
   repo: Repository;
   notifier: Notifier;
   identity: IdentityAdmin;
+  tickets: TicketStore;
   now?: () => Date;
 }
 
@@ -47,12 +48,14 @@ export class ChatService {
   private readonly repo: Repository;
   private readonly notifier: Notifier;
   private readonly identity: IdentityAdmin;
+  private readonly tickets: TicketStore;
   private readonly now: () => Date;
 
   constructor(deps: ServiceDeps) {
     this.repo = deps.repo;
     this.notifier = deps.notifier;
     this.identity = deps.identity;
+    this.tickets = deps.tickets;
     this.now = deps.now ?? (() => new Date());
   }
 
@@ -101,6 +104,11 @@ export class ChatService {
     return actor;
   }
 
+  /** リアルタイム接続用の使い捨てチケット */
+  async issueRealtimeTicket(actor: User): Promise<{ ticket: string }> {
+    return { ticket: await this.tickets.issue(actor.id) };
+  }
+
   /** メンションの候補や名前の表示に使う一覧。メールアドレスは含めない */
   async listUserProfiles(_actor: User): Promise<UserProfile[]> {
     const users = await this.repo.listUsers();
@@ -139,7 +147,7 @@ export class ChatService {
     const target = await this.repo.getUser(userId);
     if (!target) throw notFound('利用者が見つかりません');
 
-    await this.identity.deleteUser(userId);
+    await this.identity.deleteUser({ id: target.id, email: target.email });
     for (const channelId of await this.repo.listChannelIdsForUser(userId)) {
       await this.repo.removeMember(channelId, userId);
       await this.notifyChannel(channelId, { type: 'channel.member_removed', channelId, userId });

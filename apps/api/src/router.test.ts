@@ -1,6 +1,7 @@
 import type { User } from '@chat/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRepository } from './memory-repository.ts';
+import { MemoryTicketStore } from './memory-tickets.ts';
 import { handleApiRequest, type ApiRequest } from './router.ts';
 import { ChatService } from './service.ts';
 
@@ -18,6 +19,7 @@ describe('handleApiRequest', () => {
       repo: new MemoryRepository(),
       notifier: { notify: async () => {} },
       identity: { createUser: async () => ({ userId: 'u1' }), deleteUser: async () => {} },
+      tickets: new MemoryTicketStore(),
     });
     ({ user: admin } = await service.bootstrap({ email: 'a@example.com', displayName: 'A' }));
   });
@@ -32,6 +34,13 @@ describe('handleApiRequest', () => {
   it('ログインしていなければ 401', async () => {
     const res = await call({ path: '/channels', actor: null });
     expect(res.status).toBe(401);
+  });
+
+  it('/health だけはログインなしで 200', async () => {
+    expect(await call({ path: '/health', actor: null })).toEqual({
+      status: 200,
+      body: { ok: true },
+    });
   });
 
   it('ない URL は 404、使えない方法は 405', async () => {

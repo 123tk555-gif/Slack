@@ -55,6 +55,7 @@ const p = (ctx: Context, name: string) => ctx.params[name] ?? '';
 const routes: Route[] = [
   route('GET', '/me', (s, c) => s.me(c.actor)),
   route('GET', '/users', (s, c) => s.listUserProfiles(c.actor)),
+  route('POST', '/realtime/ticket', (s, c) => s.issueRealtimeTicket(c.actor)),
 
   route('GET', '/admin/users', (s, c) => s.listUsersForAdmin(c.actor)),
   route('POST', '/admin/users', (s, c) => s.inviteUser(c.actor, c.body)),
@@ -109,6 +110,8 @@ export async function handleApiRequest(
   logger: Logger,
 ): Promise<ApiResponse> {
   const path = request.path.replace(/\/+$/, '') || '/';
+  // 公開後の確かめ用。ログインなしで Lambda まで届くかだけを返す（データは読まない）
+  if (path === '/health' && request.method === 'GET') return { status: 200, body: { ok: true } };
   const candidates = routes.filter((r) => r.pattern.test(path));
   if (candidates.length === 0) return errorResponse(404, 'not_found', '見つかりません');
   const matched = candidates.find((r) => r.method === request.method);

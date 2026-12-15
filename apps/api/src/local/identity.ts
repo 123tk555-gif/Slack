@@ -38,7 +38,7 @@ export class LocalIdentity implements IdentityAdmin {
     return { userId, temporaryPassword };
   }
 
-  async deleteUser(userId: string) {
+  async deleteUser({ id: userId }: { id: string; email: string }) {
     for (const [email, account] of this.accounts) {
       if (account.userId === userId) this.accounts.delete(email);
     }

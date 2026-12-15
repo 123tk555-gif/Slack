@@ -79,7 +79,18 @@ export interface Notifier {
 export interface IdentityAdmin {
   /** 招待する。ローカルでは仮パスワードを返す（本番はメールで届くので返さない） */
   createUser(email: string): Promise<{ userId: string; temporaryPassword?: string }>;
-  deleteUser(userId: string): Promise<void>;
+  /** Cognito はメールアドレスで消すので、利用者の情報を渡す */
+  deleteUser(user: { id: string; email: string }): Promise<void>;
+}
+
+/**
+ * WebSocket の接続に使う、使い捨てのチケット。
+ * 接続の URL にログインのトークンをそのまま載せると記録に残りうるので、短い期限のものに替える
+ */
+export interface TicketStore {
+  issue(userId: string): Promise<string>;
+  /** 有効なら利用者 ID を返し、同時に使えなくする */
+  consume(ticket: string): Promise<string | null>;
 }
 
 /** メッセージ本文などの利用者の内容は渡さないこと（通信の秘密） */

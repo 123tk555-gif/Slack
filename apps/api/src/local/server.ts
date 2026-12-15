@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { WebSocketServer } from 'ws';
 import type { User } from '@chat/shared';
 import { MemoryRepository } from '../memory-repository.ts';
+import { MemoryTicketStore } from '../memory-tickets.ts';
 import { handleApiRequest } from '../router.ts';
 import { ChatService } from '../service.ts';
 import { LocalIdentity, MIN_PASSWORD_LENGTH, type LoginResult } from './identity.ts';
@@ -21,16 +22,18 @@ const MAX_BODY_BYTES = 64 * 1024;
 const repo = new MemoryRepository();
 const identity = new LocalIdentity();
 const notifier = new LocalNotifier();
+const tickets = new MemoryTicketStore();
 const service = new ChatService({
   repo,
   notifier,
   identity: {
     createUser: (email) => identity.createUser(email),
-    deleteUser: async (userId) => {
-      await identity.deleteUser(userId);
-      notifier.disconnectUser(userId);
+    deleteUser: async (user) => {
+      await identity.deleteUser(user);
+      notifier.disconnectUser(user.id);
     },
   },
+  tickets,
 });
 
 const logger = {
@@ -155,7 +158,10 @@ const wss = new WebSocketServer({ noServer: true });
 
 server.on('upgrade', async (req, socket, head) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
-  const user = url.pathname === '/ws' ? await actorFrom(url.searchParams.get('token') ?? '') : null;
+  // 本番と同じく、API で受け取った使い捨てのチケットで接続する
+  const userId =
+    url.pathname === '/ws' ? await tickets.consume(url.searchParams.get('ticket') ?? '') : null;
+  const user = userId ? await repo.getUser(userId) : null;
   if (!user) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();

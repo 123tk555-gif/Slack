@@ -4,7 +4,8 @@ export type ConnectionState = 'connecting' | 'open' | 'closed';
 
 interface Options {
   url: string;
-  getToken: () => Promise<string | null>;
+  /** 接続に使う使い捨てのチケットを API から受け取る */
+  getTicket: () => Promise<string | null>;
   onEvent: (event: RealtimeEvent) => void;
   onState: (state: ConnectionState) => void;
   /** 切れた後につながり直したとき。見逃した出来事を取り戻すため、一覧を読み直す */
@@ -27,10 +28,16 @@ export function connectRealtime(options: Options): () => void {
   async function open() {
     if (stopped) return;
     options.onState('connecting');
-    const token = await options.getToken();
-    if (!token || stopped) return;
-    const url = new URL(options.url);
-    url.searchParams.set('token', token);
+    const ticket = await options.getTicket().catch(() => null);
+    if (stopped) return;
+    if (!ticket) {
+      // チケットを受け取れなければ、少し待ってやり直す
+      options.onState('closed');
+      retryTimer = window.setTimeout(open, Math.min(1000 * 2 ** attempts++, MAX_RETRY_DELAY_MS));
+      return;
+    }
+    const url = new URL(options.url, location.href);
+    url.searchParams.set('ticket', ticket);
     socket = new WebSocket(url);
 
     socket.onopen = () => {

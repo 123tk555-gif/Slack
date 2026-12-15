@@ -24,3 +24,6 @@ playwright-report/
 .DS_Store
 Thumbs.db
 *.log
+
+# CDK の手元の設定（予算の通知先などを置く）
+infra/cdk.context.json
