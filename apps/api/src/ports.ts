@@ -1,0 +1,88 @@
+import type { Channel, Message, RealtimeEvent, User } from '@chat/shared';
+
+export interface MentionRecord {
+  userId: string;
+  messageId: string;
+  channelId: string;
+}
+
+/**
+ * データの読み書き。本番は DynamoDB、ローカルとテストはメモリ版を使う。
+ * 権限の確認はここではなく ChatService で行う。
+ */
+export interface Repository {
+  putUser(user: User): Promise<void>;
+  getUser(id: string): Promise<User | null>;
+  getUserByEmail(email: string): Promise<User | null>;
+  listUsers(): Promise<User[]>;
+  deleteUser(id: string): Promise<void>;
+
+  /** 同じ名前のチャンネルがあれば AppError('conflict') を投げる */
+  createChannel(channel: Channel): Promise<void>;
+  getChannel(id: string): Promise<Channel | null>;
+  getChannelByName(name: string): Promise<Channel | null>;
+  listChannels(): Promise<Channel[]>;
+
+  addMember(channelId: string, userId: string): Promise<void>;
+  removeMember(channelId: string, userId: string): Promise<void>;
+  isMember(channelId: string, userId: string): Promise<boolean>;
+  listMemberIds(channelId: string): Promise<string[]>;
+  listChannelIdsForUser(userId: string): Promise<string[]>;
+
+  putMessage(message: Message): Promise<void>;
+  getMessage(id: string): Promise<Message | null>;
+  /** チャンネル直下のメッセージを新しい順に。beforeId より古いものだけ */
+  listChannelMessages(
+    channelId: string,
+    options: { beforeId?: string; limit: number },
+  ): Promise<Message[]>;
+  /** スレッド返信を古い順に */
+  listReplies(parentId: string): Promise<Message[]>;
+  /** afterId より新しい、excludeAuthorId 以外が書いたチャンネル直下のメッセージ数（cap で打ち切り） */
+  countChannelMessagesAfter(
+    channelId: string,
+    afterId: string,
+    excludeAuthorId: string,
+    cap: number,
+  ): Promise<number>;
+  updateMessageText(
+    id: string,
+    text: string,
+    mentions: string[],
+    editedAt: string,
+  ): Promise<Message>;
+  /** 返信のある親メッセージを「削除済み」にする（本文・リアクションを消す） */
+  markMessageDeleted(id: string): Promise<Message>;
+  deleteMessage(id: string): Promise<void>;
+  /** 親メッセージの返信数を増減し、更新後の親を返す */
+  changeReplyCount(parentId: string, delta: number, lastReplyAt: string | null): Promise<Message>;
+  /** 付いていなければ付け、付いていれば外す。更新後のメッセージを返す */
+  toggleReaction(id: string, emoji: string, userId: string): Promise<Message>;
+  /** 指定チャンネルのメッセージ（返信を含む）から、本文に needle を含むものを新しい順に */
+  searchMessages(channelIds: string[], needle: string, limit: number): Promise<Message[]>;
+
+  setLastRead(userId: string, channelId: string, at: string): Promise<void>;
+  /** チャンネル ID → 最後に読んだ時刻 */
+  getLastReads(userId: string): Promise<Record<string, string>>;
+
+  putMentions(records: MentionRecord[]): Promise<void>;
+  /** 新しい順 */
+  listMentions(userId: string, limit: number): Promise<MentionRecord[]>;
+}
+
+/** リアルタイムの出来事を、指定した利用者の接続中の画面へ届ける */
+export interface Notifier {
+  notify(userIds: string[], event: RealtimeEvent): Promise<void>;
+}
+
+/** ログイン用のアカウント（本番は Cognito）の作成・削除 */
+export interface IdentityAdmin {
+  /** 招待する。ローカルでは仮パスワードを返す（本番はメールで届くので返さない） */
+  createUser(email: string): Promise<{ userId: string; temporaryPassword?: string }>;
+  deleteUser(userId: string): Promise<void>;
+}
+
+/** メッセージ本文などの利用者の内容は渡さないこと（通信の秘密） */
+export interface Logger {
+  error(event: string, detail?: Record<string, string | number | boolean>): void;
+}
