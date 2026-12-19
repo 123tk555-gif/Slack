@@ -86,3 +86,42 @@ describe('runSmoke', () => {
     );
   });
 });
+
+describe('runSmoke（裏側を Render にした形）', () => {
+  const render = {
+    ...outputs,
+    ApiUrl: 'https://chat.onrender.com/api',
+    WsUrl: 'wss://chat.onrender.com/ws',
+    HealthUrl: 'https://chat.onrender.com/health',
+  };
+  /** Render のサーバーは /health をパスの先頭で答え、/api/health は無い */
+  const renderHealthy = (req: HttpRequest): HttpResponse => {
+    if (req.url === 'https://chat.onrender.com/health') {
+      return { status: 200, headers: {}, body: '{"ok":true}' };
+    }
+    if (req.url === 'https://chat.onrender.com/api/health') {
+      return { status: 401, headers: {}, body: '' };
+    }
+    if (req.url === 'https://site.example/config.json') {
+      return {
+        status: 200,
+        headers: {},
+        body: JSON.stringify({ authMode: 'cognito', ...render, userPoolId: render.UserPoolId }),
+      };
+    }
+    return healthy(req);
+  };
+
+  it('死活確認は HealthUrl を見て、すべて合格', async () => {
+    const results = await runSmoke(render, probeOf(renderHealthy));
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it('HealthUrl が無いと、API の下の /health を見てしまい不合格になる', async () => {
+    const { HealthUrl: _unused, ...withoutHealth } = render;
+    const results = await runSmoke(withoutHealth, probeOf(renderHealthy));
+    expect(results.filter((r) => !r.ok).map((r) => r.name)).toEqual([
+      'API: /health でサーバー（Lambda・Render）まで届く',
+    ]);
+  });
+});

@@ -6,11 +6,16 @@
   "scripts": {
     "dev": "tsx watch src/local/server.ts",
     "typecheck": "tsc --noEmit",
-    "bootstrap-admin": "tsx src/aws/bootstrap-admin.ts"
+    "bootstrap-admin": "tsx src/aws/bootstrap-admin.ts",
+    "build:render": "node scripts/build-render.mjs",
+    "start:render": "node --enable-source-maps dist/render.mjs",
+    "dev:render": "tsx watch src/render/dev.ts"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.165",
+    "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.16"
   },
   "dependencies": {
@@ -19,6 +24,8 @@
     "@aws-sdk/client-dynamodb": "^3.1190.0",
     "@aws-sdk/lib-dynamodb": "^3.1190.0",
     "@chat/shared": "*",
+    "aws-jwt-verify": "^5.2.1",
+    "pg": "^8.23.1",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
   }
