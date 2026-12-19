@@ -34,6 +34,8 @@ export interface RenderAppDeps {
   webOrigin: string;
   logger: Logger;
   rateLimiter?: RateLimiter;
+  /** 動いている版（Render が入れる RENDER_GIT_COMMIT）。/health で返し、自動デプロイが入れ替わりを待つのに使う */
+  commit?: string;
 }
 
 class BodyTooLarge extends Error {}
@@ -111,7 +113,7 @@ export function createRenderApp(deps: RenderAppDeps): Server {
     const cors = corsHeaders(origin);
     try {
       if (req.method === 'GET' && url.pathname === '/health') {
-        return send(res, 200, { ok: true });
+        return send(res, 200, { ok: true, commit: deps.commit ?? null });
       }
       if (!url.pathname.startsWith('/api/')) {
         return send(res, 404, error('not_found', '見つかりません'));

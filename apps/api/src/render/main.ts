@@ -67,6 +67,7 @@ const server = createRenderApp({
   tickets,
   webOrigin: env('WEB_ORIGIN'),
   logger: jsonLogger,
+  ...(process.env.RENDER_GIT_COMMIT ? { commit: process.env.RENDER_GIT_COMMIT } : {}),
   verifyToken: async (token) => {
     try {
       const payload = await verifier.verify(token);

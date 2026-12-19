@@ -6,7 +6,8 @@
     "cdk": "cdk",
     "synth": "cdk synth --quiet",
     "typecheck": "tsc --noEmit",
-    "smoke": "tsx bin/smoke.ts"
+    "smoke": "tsx bin/smoke.ts",
+    "wait-render": "tsx bin/wait-render.ts"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2",

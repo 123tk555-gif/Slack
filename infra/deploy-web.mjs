@@ -1,19 +1,22 @@
 // 画面を本番用に作り、S3 に上げて、CloudFront の古い控えを消す。最後に公開後の確かめを流す。
 //   node infra/deploy-web.mjs --profile <プロファイル> [--stack SlackChatRender] [--dry-run]
+// GitHub Actions の中（検証環境への自動デプロイ）では --profile なしで、一時的な権限を使う。
 // 先に `cdk deploy` でスタックを作っておく（出力の値を使う）。--stack を付けなければ、全部 AWS の形（SlackChat）。
 // 動いている開発用サーバー（npm run dev）は、先に止めておくこと。
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REGION, awsBaseArgs } from './lib/aws-args.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
-const profileAt = args.indexOf('--profile');
-const profile = profileAt >= 0 ? args[profileAt + 1] : undefined;
-if (!profile) {
-  console.error('--profile <AWS のプロファイル名> を付けてください');
+let awsBase;
+try {
+  awsBase = awsBaseArgs(args, process.env);
+} catch (error) {
+  console.error(error.message);
   process.exit(1);
 }
 const stackAt = args.indexOf('--stack');
@@ -22,7 +25,7 @@ if (stackName !== 'SlackChat' && stackName !== 'SlackChatRender') {
   console.error('--stack は SlackChat か SlackChatRender です');
   process.exit(1);
 }
-const region = 'ap-northeast-1';
+const region = REGION;
 
 function run(cmd, cmdArgs, options = {}) {
   console.log(`$ ${cmd} ${cmdArgs.join(' ')}`);
@@ -41,7 +44,7 @@ function write(cmd, cmdArgs) {
   else run(cmd, cmdArgs);
 }
 
-const aws = (cmdArgs) => ['--profile', profile, '--region', region, ...cmdArgs];
+const aws = (cmdArgs) => [...awsBase, ...cmdArgs];
 
 // 1. スタックの出力を読む
 const stacks = JSON.parse(
@@ -135,8 +138,8 @@ if (!dryRun) {
     '-w',
     '@chat/infra',
     '--',
-    '--profile',
-    profile,
+    // 手元なら同じ --profile を渡す（GitHub Actions の中では何も付けない）
+    ...awsBase.slice(0, awsBase.indexOf('--region')),
     '--stack',
     stackName,
   ]);

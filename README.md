@@ -103,6 +103,32 @@ AWS と Render に書き込む作業なので、1 つずつ確認しながら進
 
 無料プランの注意：Web サービスは 15 分使われないと止まり、次に開くと起きるまで 1 分ほどかかります。**無料の PostgreSQL は作ってから 30 日で使えなくなり、さらに 14 日で中身ごと消えます**（バックアップなし）。試用だけに使い、本番で使うなら有料プランにしてください。
 
+## CI と検証環境への自動デプロイ
+
+GitHub Actions（`.github/workflows/ci.yml`）で、次のことを自動で行います。
+
+| いつ                      | 何をするか                                                                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR を出した・更新したとき | 書き方（Prettier・ESLint）、型、ビルド、依存部品の脆弱性、自動テスト（メモリ・DynamoDB・PostgreSQL の 3 つの保存先）、画面のテスト（ブラウザ） |
+| main に入ったとき         | 同じ確かめに合格したら、**検証環境**（裏側を Render にした形）へ自動で出す                                                                     |
+
+- **検証環境** = 裏側を Render にした形（`SlackChatRender` ＋ `render.yaml`）。順番は「Render にこのコミットの版を出すよう頼む → 入れ替わるのを待つ → 画面を S3 に上げる → 公開後の確認」。
+- **本番** = 全部 AWS の形（`SlackChat`）。自動では出さず、今までどおり確認を取ってから手で出す。
+- AWS には鍵を置かずに入る（GitHub が発行する一時的な身分証＝OIDC。このリポジトリの `staging` 環境の実行だけを受け付け、できるのは画面のファイルの置き換えと CloudFront の控えの削除だけ）。
+
+### 最初に 1 回だけする準備
+
+下の準備が済むまでは、自動デプロイは飛ばされます（CI の確かめは準備なしで動きます）。
+
+1. **AWS 側に役割を作る**：上の「裏側を Render にした形で公開する」の手順 1 の `cdk deploy` で一緒に作られる（`infra/cdk.json` の `githubRepo`）。出力 `GitHubDeployRoleArn` を控える。
+   - このアカウントに GitHub の OIDC プロバイダーがもうあれば、`-c githubOidcProviderArn=<ARN>` を付ける（ほかのアプリと共有し、作り直さない）。
+2. **Render の Deploy Hook を控える**：Render の画面で `slack-chat-api` → Settings → Deploy Hook の URL をコピーする。この URL は合言葉なので、チャットやファイルに貼らない。
+3. **GitHub に staging 環境を作る**：リポジトリの Settings → Environments → New environment で `staging` を作る。
+   - Deployment branches を「Selected branches」にして `main` だけにする。
+   - Environment secrets に `RENDER_DEPLOY_HOOK_URL`（手順 2 の URL を直接貼る）。
+   - Environment variables に `AWS_STAGING_ROLE_ARN`（手順 1 の出力）。
+4. （おすすめ）**合格しないとマージできないようにする**：Settings → Branches（または Rules）で `main` に「Require status checks to pass」を付け、`書き方・型・ビルド`・`自動テスト`・`画面のテスト（ブラウザ）` を選ぶ。
+
 ## 法令上の前提（重要）
 
 このアプリは **顧客企業が自社の社員だけで使う社内ツール** として作っています。

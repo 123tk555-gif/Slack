@@ -1,8 +1,11 @@
-# Render の Blueprint（裏側を Render にした形）。
+# Render の Blueprint（裏側を Render にした形。今は「検証環境」として使う）。
 # Render の画面の「New → Blueprint」で、このリポジトリを選ぶと、下の 2 つが作られる。
 #   - slack-chat-api : API とリアルタイム（WebSocket）を受け持つ Web サービス
 #   - slack-chat-db  : データを置く PostgreSQL
 # AWS 側（画面と Cognito）は infra の SlackChatRender スタックで作る。手順は README を参照。
+#
+# 更新は GitHub Actions（.github/workflows/ci.yml）から行う。main に入ったコミットが CI に合格したら、
+# Deploy Hook で「このコミットの版を出して」と頼む。だから Render 自身の自動デプロイは切っておく。
 #
 # 注意：無料プランで試す設定。
 #   - Web サービスは 15 分使われないと止まり、次のアクセスで起きるまで 1 分ほどかかる
@@ -17,15 +20,8 @@ services:
     buildCommand: npm ci && npm run build:render -w @chat/api
     startCommand: node --enable-source-maps apps/api/dist/render.mjs
     healthCheckPath: /health
-    autoDeployTrigger: commit
-    # 裏側にかかわるファイルが変わったときだけ、作り直す
-    buildFilter:
-      paths:
-        - apps/api/**
-        - packages/shared/**
-        - package.json
-        - package-lock.json
-        - render.yaml
+    # CI に合格した版だけを出すため、Render の自動デプロイは使わない（上の説明を参照）
+    autoDeployTrigger: 'off'
     envVars:
       - key: NODE_VERSION
         value: '24'
