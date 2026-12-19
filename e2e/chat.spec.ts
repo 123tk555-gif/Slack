@@ -163,6 +163,21 @@ test('日本語入力の変換を確定する Enter では送信しない', asyn
   await expect(box).toHaveValue('変換中の文字');
 });
 
+test('メンションを選んだ直後に続けて打っても、文字の順番が崩れない', async ({ page }) => {
+  // 遅い PC（GitHub Actions など）を再現するため、画面の描き替え（requestAnimationFrame）を遅らせる
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (callback) =>
+      window.setTimeout(() => callback(performance.now()), 300);
+  });
+  await login(page, 'sato');
+  const box = page.getByRole('combobox', { name: /へのメッセージ/ });
+  await box.fill('@田');
+  await page.getByRole('option', { name: '@田中' }).click();
+  // 1 文字ずつ間を空けて打ち、途中で描き替えが入るようにする
+  await box.pressSequentially('レビュー', { delay: 200 });
+  await expect(box).toHaveValue('@田中 レビュー');
+});
+
 /** 管理者が招待し、本人が初回ログインで ID を決めるところまで。新しい人のページを返す */
 async function inviteAndSetUp(browser: Browser, admin: Page, loginId: string, name: string) {
   await sidebar(admin).getByRole('button', { name: '利用者の管理' }).click();
