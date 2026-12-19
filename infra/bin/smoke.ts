@@ -2,16 +2,20 @@
  * 公開の後の確かめを流す（読むだけ）。
  *   npm run smoke -w @chat/infra -- --profile <プロファイル> [--stack SlackChatRender]
  * スタックを指定しなければ、全部 AWS の形（SlackChat）を確かめる。
+ * GitHub Actions の中では --profile なしで、一時的な権限を使う。
  * 1 つでも不合格なら、失敗（終了コード 1）で終わる。
  */
 import { execFileSync } from 'node:child_process';
 import WebSocket from 'ws';
+import { awsBaseArgs } from '../lib/aws-args.ts';
 import { runSmoke, type Probe, type SmokeOutputs } from '../lib/smoke.ts';
 
 const args = process.argv.slice(2);
-const profile = args[args.indexOf('--profile') + 1];
-if (!args.includes('--profile') || !profile) {
-  console.error('--profile <AWS のプロファイル名> を付けてください');
+let awsBase: string[];
+try {
+  awsBase = awsBaseArgs(args, process.env);
+} catch (error) {
+  console.error((error as Error).message);
   process.exit(1);
 }
 
@@ -25,16 +29,7 @@ if (stackName !== 'SlackChat' && stackName !== 'SlackChatRender') {
 const stack = JSON.parse(
   execFileSync(
     'aws',
-    [
-      'cloudformation',
-      'describe-stacks',
-      '--stack-name',
-      stackName,
-      '--profile',
-      profile,
-      '--region',
-      'ap-northeast-1',
-    ],
+    [...awsBase, 'cloudformation', 'describe-stacks', '--stack-name', stackName],
     { encoding: 'utf8' },
   ),
 ) as { Stacks: { Outputs: { OutputKey: string; OutputValue: string }[] }[] };

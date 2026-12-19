@@ -54,6 +54,7 @@ describe('Render のサーバー', () => {
       webOrigin: WEB,
       logger: { error: (event, detail) => logs.push({ event, detail }) },
       rateLimiter,
+      commit: 'abc1234',
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -90,10 +91,10 @@ describe('Render のサーバー', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('/health はログインなしで 200', async () => {
+  it('/health はログインなしで 200。動いている版（コミット）も返す', async () => {
     const res = await fetch(`${base}/health`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, commit: 'abc1234' });
   });
 
   it('トークンがない・偽物なら 401', async () => {

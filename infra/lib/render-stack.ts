@@ -1,10 +1,30 @@
-import { CfnOutput, aws_iam as iam, Stack, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, Duration, aws_iam as iam, Stack, type StackProps } from 'aws-cdk-lib';
 import type { Construct } from 'constructs';
 import { COGNITO_ADMIN_ACTIONS, chatUserPool, contentSecurityPolicy, website } from './shared.ts';
 
 export interface SlackChatRenderStackProps extends StackProps {
   /** Render の Web サービスの URL（例 https://slack-chat-api.onrender.com）。画面がつないでよい先になる */
   renderApiOrigin: string;
+  /**
+   * 検証環境への自動デプロイに使う GitHub のリポジトリ（例 owner/Slack）。
+   * あれば、そのリポジトリの staging 環境の GitHub Actions だけが使える役割を作る
+   */
+  githubRepo?: string;
+  /**
+   * このアカウントに GitHub の OIDC プロバイダーがもうあれば、その ARN（ほかのアプリと共有し、作り直さない）。
+   * 無ければ、このスタックで作る
+   */
+  githubOidcProviderArn?: string;
+}
+
+const GITHUB_OIDC_HOST = 'token.actions.githubusercontent.com';
+
+/** owner/name の形であること */
+export function parseGithubRepo(value: string): string {
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(value)) {
+    throw new Error(`githubRepo は owner/name の形にしてください: ${value}`);
+  }
+  return value;
 }
 
 /** https://〜 の形で、パスを含まないこと（CSP と config.json にそのまま使う） */
@@ -63,5 +83,60 @@ export class SlackChatRenderStack extends Stack {
     new CfnOutput(this, 'SiteBucket', { value: web.site.bucketName });
     new CfnOutput(this, 'DistributionId', { value: web.distribution.distributionId });
     new CfnOutput(this, 'RenderIamUser', { value: renderUser.userName });
+
+    // ---- 検証環境への自動デプロイ（GitHub Actions）が使う役割 ----
+    // 鍵は作らない。GitHub が発行する一時的な身分証（OIDC）を、このリポジトリの staging 環境に限って受け付ける。
+    // できるのは、スタックの出力を読む・画面のファイルを置き換える・CloudFront の控えを消す、だけ
+    if (props.githubRepo) {
+      const repo = parseGithubRepo(props.githubRepo);
+      const provider = props.githubOidcProviderArn
+        ? iam.OidcProviderNative.fromOidcProviderArn(
+            this,
+            'GitHubOidc',
+            props.githubOidcProviderArn,
+          )
+        : new iam.OidcProviderNative(this, 'GitHubOidc', {
+            url: `https://${GITHUB_OIDC_HOST}`,
+            clientIds: ['sts.amazonaws.com'],
+          });
+      const deployRole = new iam.Role(this, 'GitHubDeploy', {
+        // IAM の説明に日本語は使えない（CloudFormation が受け付けない）
+        description: 'Deploys the staging web from GitHub Actions (staging environment only)',
+        maxSessionDuration: Duration.hours(1),
+        assumedBy: new iam.OpenIdConnectPrincipal(provider, {
+          StringEquals: {
+            [`${GITHUB_OIDC_HOST}:aud`]: 'sts.amazonaws.com',
+            [`${GITHUB_OIDC_HOST}:sub`]: `repo:${repo}:environment:staging`,
+          },
+        }),
+      });
+      deployRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['cloudformation:DescribeStacks'],
+          resources: [this.stackId],
+        }),
+      );
+      deployRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['s3:ListBucket'],
+          resources: [web.site.bucketArn],
+        }),
+      );
+      deployRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+          resources: [web.site.arnForObjects('*')],
+        }),
+      );
+      deployRole.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['cloudfront:CreateInvalidation'],
+          resources: [
+            `arn:aws:cloudfront::${this.account}:distribution/${web.distribution.distributionId}`,
+          ],
+        }),
+      );
+      new CfnOutput(this, 'GitHubDeployRoleArn', { value: deployRole.roleArn });
+    }
   }
 }

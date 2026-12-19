@@ -1,0 +1,145 @@
+# CI（変更のたびの自動の確かめ）と、検証環境への自動デプロイ。
+#   - PR を出したとき・更新したとき: 書き方・型・ビルド・自動テスト・画面のテストを流す
+#   - main に入ったとき: 同じ確かめに合格したら、検証環境（裏側を Render にした形）へ自動で出す
+# 本番（全部 AWS の形 SlackChat）は自動では出さない。今までどおり、確認を取ってから手で出す。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # PR は新しい push が来たら古い確かめを止める。main は止めない（デプロイの途中で止めないため）
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: 書き方・型・ビルド
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: 書き方（Prettier）
+        run: npm run format:check
+      - name: 書き方の誤り（ESLint）
+        run: npm run lint
+      - name: 型
+        run: npm run typecheck
+      - name: 画面のビルド
+        run: npm run build -w @chat/web
+      - name: Render 用のビルド
+        run: npm run build:render -w @chat/api
+      - name: 依存部品の脆弱性
+        run: npm audit --audit-level=high
+
+  test:
+    name: 自動テスト
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # 全部 AWS の形の保存先（DynamoDB）の代わり
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 8000:8000
+      # Render の形の保存先（PostgreSQL）の代わり
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: chat
+          POSTGRES_PASSWORD: local
+          POSTGRES_DB: chat
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U chat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # 3 つの保存先（メモリ・DynamoDB・PostgreSQL）で、同じテストを流す
+      DYNAMO_ENDPOINT: http://localhost:8000
+      POSTGRES_URL: postgres://chat:local@localhost:55432/chat
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run
+
+  e2e:
+    name: 画面のテスト（ブラウザ）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - name: 失敗したときの記録を残す
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
+
+  deploy-staging:
+    name: 検証環境へ自動デプロイ
+    needs: [check, test, e2e]
+    # main に入ったときだけ。準備（README の手順）が済むまでは、飛ばす
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_STAGING_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # GitHub の「staging」環境。AWS の役割は、この環境の実行だけを受け付ける
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # AWS に鍵なしで入るための、一時的な身分証（OIDC）を受け取る
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Render に、このコミットの版を出すよう頼む
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::staging 環境の secret RENDER_DEPLOY_HOOK_URL がありません（README の手順を参照）"
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 60 -X POST -o /dev/null \
+            "${RENDER_DEPLOY_HOOK_URL}&ref=${GITHUB_SHA}"
+      - name: AWS に入る（鍵なし・1 時間だけ）
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_STAGING_ROLE_ARN }}
+          role-session-name: slack-chat-staging-${{ github.run_id }}
+          aws-region: ap-northeast-1
+      - name: Render が新しい版に入れ替わるのを待つ
+        run: npm run wait-render -w @chat/infra -- --commit "$GITHUB_SHA" --minutes 25
+      - name: 画面を上げて、公開の後の確かめを流す
+        run: node infra/deploy-web.mjs --stack SlackChatRender
