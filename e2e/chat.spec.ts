@@ -253,3 +253,34 @@ test('一般の人には、利用者の管理が出ない', async ({ page }) => 
   await expect(page.getByRole('heading', { name: /general/ })).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: '利用者の管理' })).toHaveCount(0);
 });
+
+test('スマートフォンの幅では、メニューからチャンネルを選ぶ', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await login(page, 'sato');
+  await expect(page.getByRole('heading', { name: /general/ })).toBeVisible();
+
+  // 閉じている間、サイドバーは見えない（画面を狭めない）
+  const menu = page.getByRole('button', { name: 'メニュー' });
+  await expect(sidebar(page)).toBeHidden();
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await channelButton(page, '開発').click();
+
+  // 選ぶとメニューは閉じ、チャンネルが本文の幅いっぱいに出る
+  await expect(page.getByRole('heading', { name: /開発/ })).toBeVisible();
+  await expect(sidebar(page)).toBeHidden();
+  const log = page.getByRole('log', { name: '#開発 のメッセージ' });
+  const box = await log.boundingBox();
+  expect(box?.width).toBeGreaterThan(350);
+
+  // 自分へのメンションは、文の中に並んで出る（行を分けない）
+  const mention = log.locator('.mention.me').first();
+  await expect(mention).toHaveCSS('display', 'inline');
+
+  // Esc でも閉じられる
+  await menu.click();
+  await expect(sidebar(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sidebar(page)).toBeHidden();
+});
