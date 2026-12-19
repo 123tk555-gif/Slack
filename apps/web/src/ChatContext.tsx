@@ -117,11 +117,15 @@ export function ChatProvider({ me, api, wsUrl, onSignOut, children }: ProviderPr
 
   // 最初の読み込み：利用者・チャンネル一覧と、前回開いていたチャンネル
   useEffect(() => {
+    let cancelled = false;
     void (async () => {
       await refreshUsers();
       try {
         const channels = await api.channels();
+        if (cancelled) return;
         dispatch({ type: 'channels/loaded', channels });
+        // 読み込みの間に利用者が別の画面を開いていたら、そのままにする
+        if (stateRef.current.view) return;
         const last = localStorage.getItem(LAST_CHANNEL_KEY);
         const target =
           channels.find((c) => c.id === last && c.isMember) ??
@@ -129,9 +133,12 @@ export function ChatProvider({ me, api, wsUrl, onSignOut, children }: ProviderPr
           channels.find((c) => c.isMember);
         if (target) dispatch({ type: 'view/set', view: { kind: 'channel', channelId: target.id } });
       } catch (e) {
-        showError(e);
+        if (!cancelled) showError(e);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [api, refreshUsers, showError]);
 
   // チャンネルを開いたら、メッセージを読み込んで既読にする
