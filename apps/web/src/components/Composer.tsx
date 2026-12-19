@@ -1,5 +1,5 @@
 import { LIMITS, type UserProfile } from '@chat/shared';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { mentionQueryAt, toWireText } from '../mentionInput.ts';
 
 interface Props {
@@ -47,6 +47,18 @@ export function Composer({
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);
 
+  // メンションを選んだ後のカーソルの位置。新しい文字が画面に入った直後（次の入力より前）に置く。
+  // requestAnimationFrame まで待つと、その間に打った文字の後ろにカーソルが戻され、文字の順番が崩れる
+  const pendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const pos = pendingCaret.current;
+    const el = ref.current;
+    if (pos === null || !el) return;
+    pendingCaret.current = null;
+    el.focus();
+    el.setSelectionRange(pos, pos);
+  }, [text]);
+
   // 入力に合わせて高さを伸ばす
   useEffect(() => {
     const el = ref.current;
@@ -66,13 +78,9 @@ export function Composer({
     const caret = mention.start + 1 + mention.query.length;
     const next = text.slice(0, mention.start) + insert + text.slice(caret);
     picked.current.set(user.displayName, user.id);
+    pendingCaret.current = mention.start + insert.length;
     setText(next);
     setMention(null);
-    requestAnimationFrame(() => {
-      const pos = mention.start + insert.length;
-      ref.current?.setSelectionRange(pos, pos);
-      ref.current?.focus();
-    });
   }
 
   async function submit() {
