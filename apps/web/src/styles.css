@@ -258,7 +258,8 @@ h3 {
   color: #fff;
 }
 
-.me {
+/* 名前とログアウト。「.me」はメンションの強調（.mention.me）と名前がぶつかるので使わない */
+.me-row {
   display: flex;
   gap: 12px;
   align-items: baseline;
@@ -850,6 +851,66 @@ h3 {
     background: var(--bg);
     z-index: 20;
     box-shadow: -4px 0 16px rgb(0 0 0 / 20%);
+  }
+}
+
+/* スマートフォンの幅：1 列にして、サイドバーは「メニュー」から重ねて開く */
+.mobile-bar,
+.backdrop {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .layout,
+  .layout.with-thread {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(300px, 85vw);
+    z-index: 30;
+    /* 閉じている間は見えず、キーボードでも入らない */
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s;
+  }
+
+  .layout.menu-open .sidebar {
+    visibility: visible;
+    transform: none;
+  }
+
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 40%);
+    z-index: 25;
+  }
+
+  .mobile-bar {
+    display: flex;
+    padding: 8px 12px;
+    background: var(--sidebar-bg);
+  }
+
+  .mobile-bar button {
+    background: transparent;
+    border-color: rgb(255 255 255 / 60%);
+    color: #fff;
+  }
+
+  .pane-header {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .pane-header-actions {
+    flex-wrap: wrap;
   }
 }
 

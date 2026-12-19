@@ -20,10 +20,10 @@ export function Sidebar() {
   }
 
   return (
-    <nav className="sidebar" aria-label="チャンネルとメニュー">
+    <nav id="sidebar" className="sidebar" aria-label="チャンネルとメニュー">
       <header className="sidebar-header">
         <h1>社内チャット</h1>
-        <div className="me">
+        <div className="me-row">
           <span className="me-name">{me.displayName}</span>
           <button type="button" className="link-button on-dark" onClick={signOut}>
             ログアウト
