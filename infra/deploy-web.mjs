@@ -1,6 +1,6 @@
 // 画面を本番用に作り、S3 に上げて、CloudFront の古い控えを消す。最後に公開後の確かめを流す。
-//   node infra/deploy-web.mjs --profile <プロファイル> [--dry-run]
-// 先に `cdk deploy` でスタック SlackChat を作っておく（出力の値を使う）。
+//   node infra/deploy-web.mjs --profile <プロファイル> [--stack SlackChatRender] [--dry-run]
+// 先に `cdk deploy` でスタックを作っておく（出力の値を使う）。--stack を付けなければ、全部 AWS の形（SlackChat）。
 // 動いている開発用サーバー（npm run dev）は、先に止めておくこと。
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,12 @@ const profileAt = args.indexOf('--profile');
 const profile = profileAt >= 0 ? args[profileAt + 1] : undefined;
 if (!profile) {
   console.error('--profile <AWS のプロファイル名> を付けてください');
+  process.exit(1);
+}
+const stackAt = args.indexOf('--stack');
+const stackName = stackAt >= 0 ? args[stackAt + 1] : 'SlackChat';
+if (stackName !== 'SlackChat' && stackName !== 'SlackChatRender') {
+  console.error('--stack は SlackChat か SlackChatRender です');
   process.exit(1);
 }
 const region = 'ap-northeast-1';
@@ -39,7 +45,7 @@ const aws = (cmdArgs) => ['--profile', profile, '--region', region, ...cmdArgs];
 
 // 1. スタックの出力を読む
 const stacks = JSON.parse(
-  run('aws', aws(['cloudformation', 'describe-stacks', '--stack-name', 'SlackChat']), {
+  run('aws', aws(['cloudformation', 'describe-stacks', '--stack-name', stackName]), {
     capture: true,
   }),
 );
@@ -123,5 +129,15 @@ console.log(`\n${dryRun ? '（試し）' : '公開しました'}: ${outputs.Site
 // 4. 公開の後の確かめ（読むだけ）。不合格なら、このスクリプトも失敗で終わる
 if (!dryRun) {
   console.log('\n公開の後の確かめ:');
-  run('npm', ['run', 'smoke', '-w', '@chat/infra', '--', '--profile', profile]);
+  run('npm', [
+    'run',
+    'smoke',
+    '-w',
+    '@chat/infra',
+    '--',
+    '--profile',
+    profile,
+    '--stack',
+    stackName,
+  ]);
 }

@@ -1,11 +1,12 @@
 import { mentionToken, type RealtimeEvent, type User } from '@chat/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { AppError } from './errors.ts';
 import { MemoryRepository } from './memory-repository.ts';
 import { MemoryTicketStore } from './memory-tickets.ts';
 import type { IdentityAdmin, Notifier, Repository } from './ports.ts';
 import { DynamoRepository } from './aws/dynamo-repository.ts';
 import { DYNAMO_ENDPOINT, createMainTable, localClient } from './aws/test-tables.ts';
+import { POSTGRES_URL, closeTestPools, createTestRepository } from './postgres/test-db.ts';
 import { ChatService } from './service.ts';
 
 class RecordingNotifier implements Notifier {
@@ -46,8 +47,8 @@ async function rejects(promise: Promise<unknown>, code: string) {
 }
 
 /**
- * 同じ確かめを、メモリ版と DynamoDB 版の両方で流す。
- * DynamoDB 版は DYNAMO_ENDPOINT（DynamoDB Local）があるときだけ
+ * 同じ確かめを、メモリ版・DynamoDB 版・PostgreSQL 版で流す。
+ * DynamoDB 版は DYNAMO_ENDPOINT（DynamoDB Local）、PostgreSQL 版は POSTGRES_URL があるときだけ
  */
 const repositories: [string, () => Promise<Repository>][] = [
   ['メモリ', async () => new MemoryRepository()],
@@ -60,6 +61,11 @@ if (DYNAMO_ENDPOINT) {
       return new DynamoRepository(await createMainTable(client), client);
     },
   ]);
+}
+
+if (POSTGRES_URL) {
+  repositories.push(['PostgreSQL', createTestRepository]);
+  afterAll(closeTestPools);
 }
 
 describe.each(repositories)('ChatService（保存先：%s）', (_name, createRepository) => {

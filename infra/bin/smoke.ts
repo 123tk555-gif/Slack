@@ -1,6 +1,7 @@
 /**
  * 公開の後の確かめを流す（読むだけ）。
- *   npm run smoke -w @chat/infra -- --profile <プロファイル>
+ *   npm run smoke -w @chat/infra -- --profile <プロファイル> [--stack SlackChatRender]
+ * スタックを指定しなければ、全部 AWS の形（SlackChat）を確かめる。
  * 1 つでも不合格なら、失敗（終了コード 1）で終わる。
  */
 import { execFileSync } from 'node:child_process';
@@ -14,6 +15,13 @@ if (!args.includes('--profile') || !profile) {
   process.exit(1);
 }
 
+const stackAt = args.indexOf('--stack');
+const stackName = stackAt >= 0 ? args[stackAt + 1] : 'SlackChat';
+if (stackName !== 'SlackChat' && stackName !== 'SlackChatRender') {
+  console.error('--stack は SlackChat か SlackChatRender です');
+  process.exit(1);
+}
+
 const stack = JSON.parse(
   execFileSync(
     'aws',
@@ -21,7 +29,7 @@ const stack = JSON.parse(
       'cloudformation',
       'describe-stacks',
       '--stack-name',
-      'SlackChat',
+      stackName,
       '--profile',
       profile,
       '--region',

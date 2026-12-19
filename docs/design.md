@@ -232,3 +232,73 @@ sequenceDiagram
 5. 最初の管理者を作る（`bootstrap-admin`）
 
 いずれも AWS に書き込む操作なので、毎回、顧客（利用者）の確認を取ってから行う。
+
+## 10. 裏側を Render にした形
+
+講師の提案を受けて、「画面とログインは AWS、API・リアルタイム・データは Render」という形も作った。全部 AWS の形（1〜9 章）も残しており、どちらでも公開できる。
+
+```mermaid
+flowchart LR
+  user["社員のブラウザ"]
+  subgraph AWS["AWS 東京リージョン（スタック SlackChatRender）"]
+    cf["CloudFront + S3<br/>画面"]
+    cognito["Cognito<br/>ログイン"]
+    iamUser["IAM ユーザー<br/>Cognito の 5 操作だけ"]
+  end
+  subgraph Render["Render シンガポール（render.yaml）"]
+    web["Web サービス（Node.js 1 台）<br/>API と WebSocket"]
+    db[("PostgreSQL")]
+  end
+  user -->|画面を開く| cf
+  user -->|ログイン| cognito
+  user -->|"API（ID トークン付き）・WebSocket"| web
+  web --> db
+  web -->|"トークンの確認（公開鍵）"| cognito
+  web -->|"招待・停止・削除（IAM ユーザーのキー）"| cognito
+```
+
+### 10.1 全部 AWS の形との違い
+
+`ChatService`（権限の確認）と `router.ts`（URL の対応）は同じものを使い、差し込む部品だけを替えている（2 章）。
+
+| 役目                     | 全部 AWS の形                     | 裏側を Render にした形                                      |
+| ------------------------ | --------------------------------- | ----------------------------------------------------------- |
+| 保存先                   | DynamoDB（`DynamoRepository`）    | PostgreSQL（`PostgresRepository`）                          |
+| ログインの確認           | API Gateway の JWT オーソライザー | サーバーが ID トークンを確かめる（`aws-jwt-verify`）        |
+| CORS・回数の制限         | API Gateway                       | サーバーで行う（IP ごとに毎秒 10 回・瞬間 40 回）           |
+| リアルタイム             | API Gateway WebSocket ＋ Lambda   | 同じサーバーの中の WebSocket（`LocalNotifier`）             |
+| 入場券                   | DynamoDB（Connections）           | サーバーのメモリ（60 秒・1 回きりは同じ）                   |
+| 招待・停止・削除         | Lambda の IAM ロール              | 専用の IAM ユーザーのアクセスキー                           |
+| 操作の記録の削除（1 年） | DynamoDB の ttl                   | 起動時と 1 日ごとに古いものを消す                           |
+| 最初の管理者             | `bootstrap-admin`（手元から）     | 環境変数 `BOOTSTRAP_ADMIN_EMAIL`（利用者が 0 人のときだけ） |
+
+### 10.2 PostgreSQL の表
+
+| 表         | 中身                                         | 主な索引                          |
+| ---------- | -------------------------------------------- | --------------------------------- |
+| users      | 利用者（メールアドレス・ユーザーID は一意）  | id                                |
+| channels   | チャンネル（名前は一意）                     | id                                |
+| members    | 参加（チャンネル × 利用者）                  | (channel_id, user_id)、user_id    |
+| messages   | メッセージ。リアクションとメンションは jsonb | (channel_id, id)、(parent_id, id) |
+| last_reads | 最後に読んだ位置                             | (user_id, channel_id)             |
+| mentions   | 自分へのメンション                           | (user_id, message_id)             |
+| audit      | 操作の記録                                   | id、at                            |
+
+- ID は時刻順に並ぶ文字列なので、`COLLATE "C"`（文字コードの順）で比べ、言語ごとの並べ方に左右されないようにしている。
+- リアクションの付け外しは行をロックして、返信数の増減は 1 文の更新で行い、同時に押されても数がずれないようにしている。
+- 検索は `strpos` を使い、`%` や `_` を特別な意味にしない。
+
+### 10.3 安全のための設定
+
+- アクセスキーは CDK では作らない。テンプレートや出力にキーが残らないよう、利用者が AWS の画面で作って Render の画面に直接入れる。IAM ユーザーができるのは、このユーザープールへの招待・削除・停止・再開・ログインの取り消しだけ。
+- PostgreSQL は `ipAllowList: []` で、Render の中からしかつなげない。
+- API は画面の URL（`WEB_ORIGIN`）からの呼び出しだけを許し、よそのサイトからは下見も本番の呼び出しも 403 にする。WebSocket も接続元を確かめる。
+- 画面の CSP は、つないでよい先を Render の URL と Cognito だけにする。
+
+### 10.4 注意点（無料プラン・構成の限界）
+
+- **無料の PostgreSQL は作ってから 30 日で使えなくなり、さらに 14 日で中身ごと消える**。バックアップもない。試用だけに使い、本番で使うなら有料プランにする。
+- 無料の Web サービスは 15 分使われないと止まり、次に開くと起きるまで 1 分ほどかかる（画面を開いている人がいれば、4 分ごとの ping で起きたまま）。
+- Render に東京はなく、いちばん近いシンガポールに置く。全部 AWS の形より、1 回の通信が少し遅い。
+- サーバーは 1 台を前提にしている（リアルタイムの配信・入場券・回数の制限をメモリで持つ）。台数を増やすなら、知らせの中継と入場券を Redis などに移す必要がある。
+- 全部 AWS の形は、部品が AWS の中で冗長化されている。Render の無料プランは 1 台なので、その 1 台が止まると使えない。

@@ -1,4 +1,3 @@
-import type { Logger } from '../ports.ts';
 import { ChatService } from '../service.ts';
 import { CognitoIdentity } from './cognito-identity.ts';
 import { ConnectionStore } from './connections.ts';
@@ -25,8 +24,4 @@ export function createAwsContext() {
 }
 
 /** CloudWatch に出すログ。利用者の内容（本文・検索語など）は渡さない */
-export const jsonLogger: Logger = {
-  error(event, detail) {
-    console.error(JSON.stringify({ level: 'error', event, ...detail }));
-  },
-};
+export { jsonLogger } from '../logger.ts';

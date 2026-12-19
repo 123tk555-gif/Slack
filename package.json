@@ -20,7 +20,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "dev:render": "concurrently -k -n api,web -c blue,green \"npm run dev:render -w @chat/api\" \"npm run dev -w @chat/web\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

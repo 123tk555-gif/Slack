@@ -16,6 +16,11 @@
 
 ## 構成
 
+公開の形は 2 つあり、どちらでも公開できます（同じ画面・同じ `ChatService` を使います）。
+
+- **全部 AWS の形**（スタック `SlackChat`）：下の表のとおり
+- **裏側を Render にした形**（スタック `SlackChatRender` ＋ `render.yaml`）：画面と Cognito は AWS、API・リアルタイム・データ（PostgreSQL）は Render。詳しくは[設計書 10 章](docs/design.md#10-裏側を-render-にした形)
+
 | 部分         | 技術                                                |
 | ------------ | --------------------------------------------------- |
 | 画面         | React + TypeScript + Vite（S3 + CloudFront で配信） |
@@ -27,7 +32,7 @@
 
 ```
 packages/shared  画面と API で共有する型・入力チェック
-apps/api         API の処理（ローカル開発用サーバーを含む）
+apps/api         API の処理（ローカル開発用サーバー、Lambda 用・Render 用の入口を含む）
 apps/web         画面
 infra            AWS の構成（CDK）
 ```
@@ -66,6 +71,37 @@ npm run test:e2e  # 画面の操作テスト（Playwright）
 ```
 
 ローカルでは、初期データの利用者で試せます（ユーザーID `admin`・`tanaka`・`sato`、パスワードはいずれも `password123`）。データはメモリに置くので、止めると消えます。
+
+保存先（DynamoDB・PostgreSQL）のテストと、Render の形の開発用サーバー：
+
+```
+docker compose up -d   # DynamoDB Local（8000 番）と PostgreSQL（55432 番）を起動
+DYNAMO_ENDPOINT=http://localhost:8000 POSTGRES_URL=postgres://chat:local@localhost:55432/chat npm test
+npm run dev:render     # Render の形（PostgreSQL・API は 3100 番の別サイト）で起動
+```
+
+## 裏側を Render にした形で公開する
+
+AWS と Render に書き込む作業なので、1 つずつ確認しながら進めます。
+
+1. **AWS 側を作る**（画面・Cognito・Render 用の IAM ユーザー）。`<名前>` は Render の Web サービスの名前（`render.yaml` の `slack-chat-api`。使われていれば Render が別の名前にするので、実際の URL に合わせる）
+   ```
+   cd infra
+   npx cdk diff SlackChatRender -c renderApiOrigin=https://<名前>.onrender.com --profile <プロファイル>
+   npx cdk deploy SlackChatRender -c renderApiOrigin=https://<名前>.onrender.com --profile <プロファイル>
+   ```
+2. **IAM ユーザーのアクセスキーを作る**：AWS の画面で、出力 `RenderIamUser` のユーザーにアクセスキーを作る。キーはチャットやファイルに貼らず、次の手順で Render の画面に直接入れる
+3. **Render 側を作る**：Render の画面で「New → Blueprint」からこのリポジトリを選ぶ。聞かれた値を入れる
+   - `WEB_ORIGIN`：出力 `SiteUrl`
+   - `USER_POOL_ID`・`USER_POOL_CLIENT_ID`：出力の同じ名前の値
+   - `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`：手順 2 のキー
+   - `BOOTSTRAP_ADMIN_EMAIL`：最初の管理者のメールアドレス（利用者が 1 人もいないときだけ招待する。招待が届いたら消してよい）
+4. **画面を上げる**（最後に公開後の確認も流れる）
+   ```
+   node infra/deploy-web.mjs --stack SlackChatRender --profile <プロファイル>
+   ```
+
+無料プランの注意：Web サービスは 15 分使われないと止まり、次に開くと起きるまで 1 分ほどかかります。**無料の PostgreSQL は作ってから 30 日で使えなくなり、さらに 14 日で中身ごと消えます**（バックアップなし）。試用だけに使い、本番で使うなら有料プランにしてください。
 
 ## 法令上の前提（重要）
 

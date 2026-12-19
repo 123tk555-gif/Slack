@@ -1,9 +1,21 @@
-# DynamoDB 版の保存先をテストするための DynamoDB Local。
-#   docker compose up -d dynamodb
-#   DYNAMO_ENDPOINT=http://localhost:8000 npm test
+# 保存先をテストするための、データベースの代わり（自分の PC の中だけで動く）。
+#   docker compose up -d
+#   DYNAMO_ENDPOINT=http://localhost:8000 POSTGRES_URL=postgres://chat:local@localhost:55432/chat npm test
 services:
+  # 全部 AWS の形で使う DynamoDB の代わり
   dynamodb:
     image: amazon/dynamodb-local:latest
     command: -jar DynamoDBLocal.jar -inMemory -sharedDb
     ports:
       - '127.0.0.1:8000:8000'
+  # Render の形で使う PostgreSQL の代わり（中身はメモリに置き、止めると消える）
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: chat
+    tmpfs:
+      - /var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:55432:5432'

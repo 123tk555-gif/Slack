@@ -7,6 +7,8 @@ export interface SmokeOutputs {
   ApiUrl: string;
   WsUrl: string;
   UserPoolId: string;
+  /** 死活確認の URL。無ければ ApiUrl/health（全部 AWS の形）。Render の形では https://〜.onrender.com/health */
+  HealthUrl?: string;
 }
 
 export interface HttpRequest {
@@ -125,8 +127,8 @@ export async function runSmoke(o: SmokeOutputs, probe: Probe): Promise<SmokeResu
     });
     return res.status === 401 ? null : `状態 ${res.status}`;
   });
-  await check('API: /health で Lambda まで届く', async () => {
-    const res = await probe.http({ method: 'GET', url: `${api}/health` });
+  await check('API: /health でサーバー（Lambda・Render）まで届く', async () => {
+    const res = await probe.http({ method: 'GET', url: o.HealthUrl ?? `${api}/health` });
     if (res.status !== 200) return `状態 ${res.status}`;
     return res.body.includes('"ok":true') ? null : `中身が違う: ${res.body.slice(0, 80)}`;
   });
